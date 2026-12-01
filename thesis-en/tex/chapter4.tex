@@ -1,0 +1,382 @@
+% !TeX root=../main.tex
+\chapter{Results and Validation}
+\label{chap:results}
+
+\section{Introduction}
+
+This chapter reports the tool's output on two groups of inputs---four benchmark transition systems and seven state spaces generated from Rebeca models---and then examines the validation evidence. The main question is whether the method of Chapter \ref{chap:method} can produce a smaller model while preserving weak timed behaviour, and whether examples that express the same behaviour with a different division of time reach a consistent result. The results are taken from the raw files produced by the evaluation script, so state counts, transition counts, and runtime measurements can be traced to a specific input and a specific version of the program \cite{AfraWeakTimedReduction2026}.
+
+This evaluation was not designed for statistical inference or for determining how runtime grows. The number of models is small, and each timing measurement records only one run. The performance numbers are used to describe the cost of the available examples, not to claim scalability on industrial models.
+
+\section{Evaluation inputs}
+
+The evaluation has two groups of inputs. The first is four benchmark inputs; Table \ref{tab:evaluation-models} lists them and their observation sets. The second is seven state spaces generated from Rebeca models, discussed in Section \ref{sec:rebeca-case-studies}. The \lr{tiny} example is a small system that can be checked by hand and has two paths of equal total duration. The other three examples were extracted from the diagrams of the smart-home case study. In all three, only the messages \lr{getSense}, \lr{activateh}, and \lr{switchoff} are observable, and every other message is turned into $\tau$.
+
+\begin{table}[htbp]
+\caption{Inputs and the purpose of each evaluation case}
+\label{tab:evaluation-models}
+\centering
+\onehalfspacing
+\begin{tabularx}{0.95\textwidth}{|l|l|X|}
+\hline
+Case & Observable interactions & Purpose \\
+\hline
+\lr{tiny} & \lr{poll} & A manual check that two paths of equal total duration are merged. \\
+\hline
+\lr{smart-home} & \lr{getSense, activateh, switchoff} & The base smart-home example, with one ten-unit delay. \\
+\hline
+\lr{smart-home-tc2step} & the same three interactions & The same period expressed by delays of seven and three units, with an internal step between them. \\
+\hline
+\lr{smart-home-notify} & the same three interactions & A larger example with a notification component, dividing the period into three and seven units. \\
+\hline
+\end{tabularx}
+\end{table}
+
+The three smart-home files were turned into edge tables from diagrams supplied for the project. State and edge counts, edge directions, the initial state, and the name-normalisation rules are recorded in the data-provenance document. The file compatible with Afra's format was also reconstructed from the official \lr{Graphviz} rendering, rather than copied directly from an Afra run. This difference has no known effect on the structure of the edges under evaluation, but the reconstructed origin of the data limits how far the result can be claimed to hold outside these files.
+
+\section{Execution conditions and metrics}
+
+The recorded results were produced with tool version \lr{1.0.0} and commit \lr{3d63904}. The execution environment was \lr{Darwin 23.6.0} on the \lr{arm64} architecture, with 8 logical processors and \lr{OpenJDK 17.0.10}. The evaluation script ran each input in a separate process and stored that run's \lr{metrics.json} alongside the structural outputs \cite{AfraWeakTimedReduction2026}.
+
+If $|S_o|$ and $|E_o|$ are the numbers of input states and transitions, and $|S_r|$ and $|E_r|$ are the corresponding values of the reduced model, the reported ratios are obtained from
+\[
+\rho_S=1-\frac{|S_r|}{|S_o|},
+\qquad
+\rho_E=1-\frac{|E_r|}{|E_o|}.
+\]
+The column ``after time refinement'' is the size of the intermediate representation after multi-unit delays have been turned into unit edges, and it must not be confused with the input size. The ``class count'' is also computed on this refined representation. As explained in the previous chapter, some purely temporal classes are compressed onto one edge when the output is built, so the class count may be larger than the number of states in the final model.
+
+\section{Reduction results}
+
+Table \ref{tab:reduction-results} shows the main sizes. The independent verifier accepted the relation between the input model and the reduced model for all four cases. This acceptance does not mean that the output model is minimal. The supported result is that, under the chosen discrete-time semantics, the output is weak timed bisimilar to the input.
+
+\begin{table}[htbp]
+\caption{State counts, transition counts, and the reduction result}
+\label{tab:reduction-results}
+\centering
+\onehalfspacing
+\small
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+Case & Input & After time refinement & Classes & Output \\
+\hline
+\lr{tiny} & 6 states, 7 transitions & 11 / 12 & 5 & 2 / 2 \\
+\hline
+\lr{smart-home} & 16 / 18 & 34 / 36 & 28 & 10 / 12 \\
+\hline
+\lr{smart-home-tc2step} & 25 / 28 & 41 / 44 & 28 & 10 / 12 \\
+\hline
+\lr{smart-home-notify} & 42 / 52 & 85 / 95 & 28 & 10 / 12 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\caption{State and transition reduction ratios}
+\label{tab:reduction-ratios}
+\centering
+\onehalfspacing
+\begin{tabular}{|l|c|c|}
+\hline
+Case & State reduction & Transition reduction \\
+\hline
+\lr{tiny} & 66.7\% & 71.4\% \\
+\hline
+\lr{smart-home} & 37.5\% & 33.3\% \\
+\hline
+\lr{smart-home-tc2step} & 60.0\% & 57.1\% \\
+\hline
+\lr{smart-home-notify} & 76.2\% & 76.9\% \\
+\hline
+\end{tabular}
+\end{table}
+
+In the small example, six states and seven transitions were reduced to two states and two transitions. In the three smart-home examples, despite the different input sizes, partition refinement built 28 classes in each case, and time compression then reached models with 10 states and 12 transitions. The largest reduction ratio among the available inputs belongs to \lr{smart-home-notify}: 76.2\% of the states and 76.9\% of the transitions were removed. This figure is valid only for the three-element observation set in Table \ref{tab:evaluation-models}. Choosing more or fewer observations can build a different partition.
+
+\section{The smart-home case study}
+
+Figure \ref{fig:smarthome-before-after} places the base state space next to its quotient. Red edges show the passage of time. The first diagram has 16 states and 18 transitions, and the second shows the same observable behaviour with 10 states and 12 transitions. Both images were produced by tools from the same repository, from the input \lr{smart-home.statespace} \cite{AfraWeakTimedReduction2026}.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[t]{0.47\textwidth}
+\centering
+\includegraphics[width=0.86\linewidth]{smarthome-original.png}
+
+\smallskip
+{\small (a) Input state space}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.47\textwidth}
+\centering
+\includegraphics[width=0.86\linewidth]{smarthome-reduced.png}
+
+\smallskip
+{\small (b) Verified quotient model}
+\end{minipage}
+\caption{The smart-home state space before and after weak timed reduction.}
+\label{fig:smarthome-before-after}
+\end{figure}
+
+The three smart-home inputs express one behaviour with different internal detail. Inspection of the primary output representations shows that all three, regardless of state names, reached the same quotient structure. This result agrees with their pairwise equivalence. Together with the positive answer of the \lr{equivalent} command, this shared structure is evidence that the three inputs converge.
+
+The observation is not, however, a theorem about uniqueness of the quotient for every equivalent system. Weak equivalence does not in general produce a canonical quotient.
+
+The difference between the 28 classes in Table \ref{tab:reduction-results} and the 10 output states is not caused by deleting equivalent classes. Unit refinement turns intermediate instants of a time passage into states, and the partition builds classes for them as well. Compression then turns choice-free chains back into multi-unit edges. The mapping of these classes remains in \lr{partition.json}, so every input state can be traced either to an output state or to a definite point on a timed edge.
+
+\section{Rebeca model case studies}
+\label{sec:rebeca-case-studies}
+
+The smart-home models were reconstructed as edge tables from the supplied diagrams. So that the evaluation would also rest on inputs that have travelled the whole path from Rebeca code to a state-space file, seven timed Rebeca models were written for this purpose and converted to state spaces with the official toolchain. The models are written in three groups, and the models in each group were deliberately built to have the same observable behaviour while expressing that behaviour with a different internal structure and a different division of time. The purpose of each group is to test one specific aspect of the method, not to introduce a reference problem.
+
+Generation does not use Afra's graphical interface and proceeds as follows. The Rebeca compiler and \lr{RMC} build a model checker in \lr{C++} from the Rebeca model; that program is compiled and run; and its exported output is the \lr{.statespace} file that this project's tool takes as input \cite{RMCGitHub2026,AfraWeakTimedReduction2026}. The diagrams of the input state spaces were also converted to \lr{Graphviz} by Afra's official \lr{StateSpaceTransformer}, not by this project's viewer, so what appears in the figures of this section is what Afra shows. In Afra's notation, a thick red edge is the passage of time and a black edge is the execution of a message server. The number after \lr{@} is the absolute execution time, and \lr{shift} marks a clock reset when a repeated behaviour starts again.
+
+The results in this section were produced with tool version \lr{1.0.0} and commit \lr{9adbb65}, in the same environment as the previous section. The full text of all seven Rebeca models and the \lr{.statespace} files generated from them are available in the project repository; a reader who wants to can inspect the models there and reproduce the state-space generation \cite{AfraWeakTimedReduction2026}. This section describes only as much of each model as is needed to follow the result.
+
+\subsection{The \lr{mood} examples: one delay versus a split delay}
+
+The models \lr{mood1} and \lr{mood2} construct exactly the situation that Section \ref{sec:unit-splitting} explained abstractly. Both have a cycle: an internal choice between a happiness branch and a sadness branch, then a wait, then a laugh or a cry, and a return to the start. In both, only the messages \lr{mood.LAUGH} and \lr{mood.CRY} are observable, and the other messages are turned into $\tau$.
+
+The difference is that \lr{mood1} has an intermediate \lr{happiness} message between the start of the period and the laugh, and splits the wait into $2$ and $3$ units, whereas \lr{mood2} expresses the same period as one five-unit wait. Because \lr{happiness} is not observable, an external observer sees only one thing in both models: a laugh at time five. The sadness branch is expressed in the same way, as $3+\tau+5$ in \lr{mood1} and as one eight-unit wait in \lr{mood2}.
+
+Figures \ref{fig:mood1-tts} and \ref{fig:mood2-tts} show the state spaces generated for these two models. In Figure \ref{fig:mood1-tts} the chain at the top of the diagram is exactly what Section \ref{sec:unit-splitting} described: a two-unit delay edge, then an internal step, then a three-unit delay edge. In Figure \ref{fig:mood2-tts} the same path appears as one five-unit delay edge.
+
+\begin{figure}[p]
+\centering
+\includegraphics[height=0.9\textheight]{mood1-tts.pdf}
+\caption{The state space generated for \lr{mood1}: 10 states and 12 transitions. The diagram was produced by Afra's \lr{StateSpaceTransformer}.}
+\label{fig:mood1-tts}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[height=0.62\textheight]{mood2-tts.pdf}
+\caption{The state space generated for \lr{mood2}: 6 states and 8 transitions.}
+\label{fig:mood2-tts}
+\end{figure}
+
+The \lr{equivalent} command reports these two models as equivalent under the default \lr{unit} semantics. If the same comparison is repeated with the \lr{strict} option, so that delay edges are not split, the answer becomes negative. This is exactly the failure that Section \ref{sec:unit-splitting} predicted: the intermediate state ``two units have elapsed'' exists explicitly in \lr{mood1}, but in \lr{mood2} no such state is available to pair with it until the five-unit edge is split. This pair is therefore a real example, generated from Rebeca, of why delay edges must be split.
+
+Reducing both models reaches the same quotient, shown in Figure \ref{fig:mood-reduced}: five states and six transitions, with two internal branches, one leading to a five-unit wait and a laugh and the other to an eight-unit wait and a cry. All intermediate messages have been removed from the output model, and what remains is only the observable actions and their timing.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{mood-reduced.pdf}
+\caption{The quotient shared by \lr{mood1} and \lr{mood2}: 5 states and 6 transitions.}
+\label{fig:mood-reduced}
+\end{figure}
+
+\subsection{The \lr{teacher} examples: a state variable with no observable effect}
+
+The three \lr{teacher} models express a simple cycle: the teacher teaches, two time units pass, the student learns, and a message is sent back to the teacher. The only observable message is \lr{teacher.TEACH}. The difference among the three models is a modulo-three counter named \lr{wand}, which is updated in the teacher class in \lr{teacher1}, in the student class in \lr{teacher3}, and not at all in \lr{teacher2}. The counter is used in no condition and changes no message; it only enlarges the state space.
+
+Its effect is visible in the size of the state space: \lr{teacher1} and \lr{teacher3} both have 19 states and 19 transitions, while \lr{teacher2} expresses the same behaviour with 7 states and 7 transitions. The state spaces generated for \lr{teacher1} and \lr{teacher3} are the same up to state names, so Figure \ref{fig:teacher1-tts} shows both.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{teacher1-tts.pdf}
+\caption{The state space generated for \lr{teacher1} and \lr{teacher3}: 19 states and 19 transitions.}
+\label{fig:teacher1-tts}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{teacher2-tts.pdf}
+\caption{The state space generated for \lr{teacher2}: 7 states and 7 transitions.}
+\label{fig:teacher2-tts}
+\end{figure}
+
+All three models are pairwise equivalent, and all three reach the same quotient in Figure \ref{fig:teacher-reduced}: two states and two transitions, the cycle ``teach, then wait two units''. This example shows that the reduction removes exactly the detail that has no effect for the chosen observation set.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.3\textwidth]{teacher-reduced.pdf}
+\caption{The quotient shared by all three \lr{teacher} models: 2 states and 2 transitions.}
+\label{fig:teacher-reduced}
+\end{figure}
+
+\subsection{The \lr{chain} examples: a message chain versus a compact expression}
+
+The two \lr{chain} models express a decision process. In \lr{chain1}, the controller and the worker exchange the intermediate messages \lr{prepare}, \lr{forwardDecision}, \lr{complete}, and \lr{restart}, and each of these steps takes one time unit. In \lr{chain2}, the same process is expressed without the intermediate messages and with the delays combined. Only the messages \lr{worker.DECIDE}, \lr{controller.APPROVED}, and \lr{controller.REJECTED} are observable.
+
+Unlike the \lr{teacher} models, the difference here is not only the size of the state space; the timing structure is also expressed differently. \lr{chain1} is generated with 23 states and 25 transitions and \lr{chain2} with 10 states and 12 transitions, and Figures \ref{fig:chain1-tts} and \ref{fig:chain2-tts} show them. The tool nevertheless reports the two as equivalent, and both reach the same quotient in Figure \ref{fig:chain-reduced}, with seven states and eight transitions, in which the approval and rejection branches are separated by durations of three and six units.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{chain1-tts.pdf}
+\caption{The state space generated for \lr{chain1}: 23 states and 25 transitions.}
+\label{fig:chain1-tts}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[height=0.9\textheight]{chain2-tts.pdf}
+\caption{The state space generated for \lr{chain2}: 10 states and 12 transitions.}
+\label{fig:chain2-tts}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.5\textwidth]{chain-reduced.pdf}
+\caption{The quotient shared by \lr{chain1} and \lr{chain2}: 7 states and 8 transitions.}
+\label{fig:chain-reduced}
+\end{figure}
+
+\subsection{Numerical summary}
+
+Table \ref{tab:rebeca-generated-results} brings together the sizes and reduction ratios of all seven models. The independent verifier accepted the relation between input and output for all seven cases.
+
+\begin{table}[htbp]
+\caption{Reduction of the state spaces generated from Rebeca models. Input and output sizes are given as states/transitions.}
+\label{tab:rebeca-generated-results}
+\centering
+\onehalfspacing
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+Model & Input & Output & State reduction & Transition reduction \\
+\hline
+\lr{mood1} & 10 / 12 & 5 / 6 & 50.0\% & 50.0\% \\
+\hline
+\lr{mood2} & 6 / 8 & 5 / 6 & 16.7\% & 25.0\% \\
+\hline
+\lr{teacher1} & 19 / 19 & 2 / 2 & 89.5\% & 89.5\% \\
+\hline
+\lr{teacher2} & 7 / 7 & 2 / 2 & 71.4\% & 71.4\% \\
+\hline
+\lr{teacher3} & 19 / 19 & 2 / 2 & 89.5\% & 89.5\% \\
+\hline
+\lr{chain1} & 23 / 25 & 7 / 8 & 69.6\% & 68.0\% \\
+\hline
+\lr{chain2} & 10 / 12 & 7 / 8 & 30.0\% & 33.3\% \\
+\hline
+\end{tabular}
+\end{table}
+
+Two observations can be drawn from this table. First, a reduction ratio means nothing on its own and must be read together with the observation set of the same run. The figure 89.5\% for \lr{teacher1} is valid only for a set whose only member is \lr{teacher.TEACH}. Second, the models in one group reach the same output model despite very different input sizes, which is what an equivalence-based reduction is expected to do. This observation is not a theorem about uniqueness of the quotient for every equivalent system.
+
+\section{Sensitivity to time semantics and to the observation set}
+\label{sec:semantic-sensitivity}
+
+Table \ref{tab:semantic-sensitivity} shows the result of comparing the base example with the \lr{tc2step} variant under the two interpretations of Section \ref{sec:time-semantics-decision}. With additive time, a ten-unit delay can answer the execution $7+\tau+3$, and the two initial states fall in one class. In \lr{strict} mode, each side must have a single edge of the same duration, and the comparison is rejected.
+
+\begin{table}[htbp]
+\caption{Sensitivity of the result to the interpretation of delay}
+\label{tab:semantic-sensitivity}
+\centering
+\onehalfspacing
+\begin{tabularx}{0.85\textwidth}{|l|X|c|}
+\hline
+Mode & Delay-matching criterion & Result \\
+\hline
+\lr{unit} & an execution with no observable action and the same total duration & equivalent \\
+\hline
+\lr{strict} & a single edge whose duration label is equal & not equivalent \\
+\hline
+\end{tabularx}
+\end{table}
+
+This test shows that the choice of time semantics is not only an implementation difference: it changes the equivalence verdict directly. Having both modes in the program interface keeps the assumption open to review. The chapter's main positive result relies on \lr{unit} mode and must not be extended to the \lr{strict} reading.
+
+The end-to-end test also checks that changing the observation set changes the partition, and that every run still produces an accepted quotient. This result is expected: hiding more interactions reduces the observer's power to distinguish states, and more states may become mergeable. By contrast, letter case is not normalised automatically. Comparing the name \lr{GETSENSE} in one output with \lr{getSense} in another input gives a negative result.
+
+\section{Results of checking the output relation}
+
+Table \ref{tab:verification-results} reports, from the \lr{metrics.json} files, the number of related pairs and the transfer obligations that were checked. A transfer obligation is one weak move, in either direction, that must be answered by a corresponding move. In every case the list of violations was empty.
+
+\begin{table}[htbp]
+\caption{Summary of the independent verification of the reduced models}
+\label{tab:verification-results}
+\centering
+\onehalfspacing
+\begin{tabular}{|l|c|c|c|}
+\hline
+Case & Related pairs & Obligations checked & Result \\
+\hline
+\lr{tiny} & 11 & 52 & accepted \\
+\hline
+\lr{smart-home} & 34 & 172 & accepted \\
+\hline
+\lr{smart-home-tc2step} & 41 & 214 & accepted \\
+\hline
+\lr{smart-home-notify} & 85 & 454 & accepted \\
+\hline
+\end{tabular}
+\end{table}
+
+Merely accepting a correct output does not show that the verifier can discover an error. To check this, five mutations were applied to the quotient: deleting an edge, changing an interaction label, changing a duration, changing a target, and adding an edge. All five mutated models were rejected. A separate test also turns a positive equivalence verdict into a negative one by changing a duration in the input. These results reduce the chance that the verifier always accepts, or that it checks only one direction incompletely, although they do not replace a formal proof of the program itself.
+
+\section{Test coverage}
+
+The recorded build contains 116 \lr{JUnit} tests, all of which ran with no failure, error, or skip. Their distribution is given in Table \ref{tab:test-breakdown}. In addition, the end-to-end script ran 62 checks through the packaged \lr{JAR}, and all of them were accepted.
+
+\begin{table}[htbp]
+\caption{Number of tests by purpose}
+\label{tab:test-breakdown}
+\centering
+\onehalfspacing
+\begin{tabularx}{0.9\textwidth}{|X|c|}
+\hline
+Test group & Count \\
+\hline
+Legacy baseline, in the form of black-box tests & 21 \\
+\hline
+Smart-home acceptance examples and their mutations & 12 \\
+\hline
+Weak-transition semantics, closures, delays, and partition stability & 24 \\
+\hline
+Quotient structure, acceptance of the relation, and verifier mutations & 23 \\
+\hline
+The Afra reader and invalid inputs & 17 \\
+\hline
+Architecture boundary and the adapter contract & 8 \\
+\hline
+State spaces generated from Rebeca models & 5 \\
+\hline
+Uniqueness of generated state identifiers & 3 \\
+\hline
+\lr{Graphviz} rendering & 3 \\
+\hline
+Total \lr{JUnit} tests & 116 \\
+\hline
+End-to-end checks & 62 \\
+\hline
+\end{tabularx}
+\end{table}
+
+The end-to-end test checks the existence and contents of the five output artifacts, the exit codes, invalid input, and the effect of the observation set. Sensitivity to the time semantics, mutation of a model, and determinism of the structural files are also tested at this level.
+
+This test runs only the packaged program from the outside. Its success is therefore evidence separate from calling internal classes directly \cite{AfraWeakTimedReduction2026}.
+
+\section{Runtime and memory}
+
+Table \ref{tab:performance-results} shows the in-process time reported by the tool, the wall-clock time measured by the script, and the peak Java heap. Memory is reported in decimal megabytes.
+
+\begin{table}[htbp]
+\caption{Time and peak memory in the recorded run}
+\label{tab:performance-results}
+\centering
+\onehalfspacing
+\begin{tabular}{|l|c|c|c|}
+\hline
+Case & In-process time (ms) & Wall-clock time (ms) & Memory (MB) \\
+\hline
+\lr{tiny} & 50 & 130.3 & 6.2 \\
+\hline
+\lr{smart-home} & 55 & 137.0 & 7.2 \\
+\hline
+\lr{smart-home-tc2step} & 58 & 139.5 & 7.2 \\
+\hline
+\lr{smart-home-notify} & 63 & 153.3 & 8.3 \\
+\hline
+\end{tabular}
+\end{table}
+
+The gap between in-process time and wall-clock time shows that starting the Java virtual machine is a substantial part of the cost of these small examples. The differences in time are small, but four points and one run per model are not enough to fit a trend or to compare asymptotic behaviour. The cautious result is that every available example was processed, in the recorded environment, with less than 9 MB of memory and a wall-clock time below 160 ms. This observation does not extend to larger inputs.
+
+\section{Summary}
+
+All four benchmark inputs and all seven state spaces generated from Rebeca reached a smaller model, and the independent verifier accepted the output relation of every one of them. Three different expressions of the smart home, with the same observation set and additive time, reached quotients of the same structure, with 10 states and 12 transitions. The \lr{strict}-mode test, both on the smart-home examples and on the \lr{mood} pair, showed that this result depends on splitting delay edges.
+
+The test suite, the negative mutations, and the traceable artifacts support the available results. The small size of the inputs and the reconstructed origin of the Afra file do not, however, allow a claim about scalability or about complete coverage of the official Afra chain.

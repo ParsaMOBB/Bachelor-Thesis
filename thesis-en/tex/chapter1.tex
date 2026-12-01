@@ -1,0 +1,97 @@
+% !TeX root=../main.tex
+
+\chapter{Introduction}
+\label{chap:introduction}
+
+\section{Software in interaction with the world}
+
+A significant part of today's software does not merely receive a fixed input and terminate after completing a calculation. An elevator controller must respond throughout the operation of a building to floor requests, door openings, obstacles between the doors, and the motor's condition. A network server must simultaneously manage messages from several users, expiring deadlines, and connection failures. Traffic lights, industrial controllers, and patient-monitoring systems likewise continuously receive data from their environments and choose their next behaviour according to their current state. These kinds of software are examples of \glspl{ReactiveSystem}: systems whose behaviour acquires its meaning through ongoing interaction with the environment \cite{SirjaniEtAl2004Rebeca,Sirjani2004Thesis}.
+
+In a small sequential program, finding an incorrect output for an input usually provides a relatively clear path to correcting the error. In a reactive system, the result also depends on the history of events. Two messages may each be processed correctly, yet their arrival in a particular order may lead to deadlock; or an error may become visible only after a cycle has been repeated for a long time. When several components are independent and asynchronous, the number of possible orders for executing the same few events also grows rapidly. The problem is therefore not merely whether one function is correct; the behaviour of all relevant executions must be examined.
+
+For some of these systems, time is part of the definition of correctness. In audio streaming, a late packet may only reduce quality; in a car's brakes, collision detection, or target tracking, a correct response after the deadline is no longer acceptable. Such a system is called a \gls{RealTimeSystem}. The adjective ``real-time'' does not necessarily mean absolutely fast; more precisely, it means that an event or response must occur within a specified time interval. For example, room-temperature control may have a deadline of several seconds, whereas control of a fast physical process requires a much shorter deadline. What matters is the connection between logical behaviour and temporal constraints \cite{AlurDill1990,AlurDill1994}.
+
+\section{The cost of an incorrect timing assumption}
+
+The incident involving the Patriot missile-defence system in Dhahran is a clear example of the importance of this connection. On 25 February 1991, the system failed to intercept an incoming Scud missile, and the missile's impact on the troops' location killed 28 people. An investigation by the United States General Accounting Office showed that the time calculation in the weapons-control computer lost precision because of a numerical conversion. The small error in each calculation accumulated over the system's operating time; at the time of the incident, the system had been running continuously for more than 100 hours and consequently calculated the target's search window at the wrong location \cite{GAO1992Patriot}.
+
+This incident was not merely an isolated ``rounding error'' outside the system's design. Patriot was originally designed for short deployments, and prolonged continuous use was not among its initial assumptions. The software's behaviour could be acceptable for several hours, while the same calculation over a longer time horizon violated the property required for interception. A formal specification stating a bound on timing error or the target's presence within the interception window for the entire permitted operating period would turn this hidden assumption into a checkable obligation. This does not mean that every use of formal methods would necessarily have predicted the incident; if the operating scope or the expected property is specified incorrectly, the proof validates that same incorrect assumption. The value of formal methods lies in forcing designers to state such assumptions precisely and to examine all states represented by the model.
+
+The failure of the first Ariane 5 flight in 1996 illustrates another aspect of the problem. The rocket veered off course and was destroyed approximately 40 seconds after launch. The official report of the European Space Agency attributed the cause to specification and design errors in the software of the inertial reference system; two redundant units also failed almost simultaneously because they executed identical software. The tests that had been performed did not represent Ariane 5's actual trajectory sufficiently, and therefore failed to reveal the invalid precondition of the numerical conversion \cite{ESA1996Ariane}. This example reminds us that hardware redundancy does not adequately protect against a common design error, and that test coverage remains limited to the selected scenarios.
+
+\section{From testing to formal verification}
+
+Software testing remains an essential part of engineering: actual execution can reveal implementation errors, environmental incompatibilities, and problems that are absent from an abstract model. The fundamental limitation of testing is that each test case observes only one or a few specific executions. In concurrent and timed systems, the space of possible message orders, choices, and timing values may be so large that manual exploration or execution of all tests is impractical.
+
+In \gls{FormalVerification}, the system model and the expected property are expressed in a precise mathematical language. A reasoning method or algorithm then checks whether the property holds for the model's behaviours. \gls{ModelChecking} is one such method: it automatically searches the model's state space and usually provides a counterexample when the property is violated \cite{ClarkeGrumbergPeled1999,BaierKatoen2008}. The resulting guarantee concerns not every detail of the real world, but the model, specification, and assumptions that were defined; testing and formal verification are therefore complementary.
+
+The use of formal methods has not remained limited to academic research. Since 2011, engineers at \lr{Amazon Web Services} have used formal specification and model checking with \lr{TLA+} for difficult design problems in critical distributed systems \cite{NewcombeEtAl2015}. At Meta, the \lr{Infer} static analyser examines multiple program paths without executing the program through symbolic reasoning and mathematical logic; at the time of the published report, hundreds of potential defects were fixed before release each month, although the tool does not provide a complete guarantee of functional correctness \cite{MetaInfer2015}. Microsoft's \lr{Everest} project has likewise developed cryptographic components, parsers, and secure-communication protocols for practical use together with machine-checked proofs \cite{MicrosoftEverest2019}. These examples represent a range of formal methods, from automated analysis that finds a class of errors to proofs of specific properties of a component.
+
+\section{State-space explosion and the position of this project}
+\label{sec:state-space-explosion-position}
+
+Covering all behaviours of a model has a cost. If each component has several states, combining multiple components can create many more global states. Message queues, variable values, actor scheduling, and timing values further enlarge this space. This phenomenon is called \gls{StateSpaceExplosion} and is one of the main obstacles to applying \gls{ModelChecking} \cite{ClarkeGrumbergPeled1999,BaierKatoen2008}.
+
+The position of this project with respect to this problem must be clear from the outset. The project does not aim to overcome state-space explosion \emph{during generation}. State-space explosion produces a very large \gls{TimedTransitionSystem}; the tool developed here takes that large system, \emph{after it has been generated}, and transforms it into a smaller system with the same behaviour for the user's question. Thus, the memory and time required to generate the state space do not change; what changes is the size of what must be analysed, compared, or inspected after generation.
+
+This distinction has practical importance. A timed state space with tens or hundreds of states is difficult to follow on paper or to compare with another model. If the same system can be transformed into a smaller version with identical observable behaviour, checking several properties on the graph itself and comparing two models become practical.
+
+The basis for this reduction is a simple observation: not every model detail matters equally for every analytical question. Suppose the goal is to examine the sequence of observable commands of a controller. Internal computation steps or messages that are invisible at the chosen abstraction level may lengthen an execution without creating a new external observation. If states that are behaviourally indistinguishable for the behaviour of interest can be identified and merged, analysis can be carried out on a smaller model. The essential condition is that the reduction preserve the behavioural aspect that is to be examined.
+
+In a timed system, merely removing internal actions is insufficient. Two executions may have the same sequence of observable messages but different durations. Weak timed bisimilarity allows internal actions to be ignored while preserving observable behaviour and elapsed time \cite{BerardEtAl2008,ReynierSangnier2009}. The resulting equivalence classes can serve as the basis for constructing a smaller quotient model.
+
+\section{Comparing an implementation with a specification}
+
+One of the main uses of model checking, and one motivation for this project, is comparing two models: an abstract model that plays the role of a specification and describes the desired behaviour, and a more detailed model that plays the role of an implementation. The question is whether the implementation exhibits, from an external observer's perspective, the same behaviour promised by the specification. Answering this question requires a criterion for ``the same behaviour'', and behavioural equivalences provide exactly such a criterion.
+
+In timed systems, a specification usually omits internal details and constrains only observable actions and their timing, whereas an implementation contains many internal steps. A suitable criterion for this comparison is therefore a \emph{weak} equivalence that ignores internal steps while preserving time. This is also the criterion used in this project to merge states, because merging indistinguishable states and comparing two models are two aspects of the same idea.
+
+\section{Algorithmic idea}
+
+The algorithm implemented in this project is based on \gls{PartitionRefinement}: states are initially placed in one class, and each class whose members exhibit different behaviour is then split until no class can be split further. This idea is taken from Groote and Vaandrager's algorithm for computing \gls{BranchingBisimulation} on labelled transition systems \cite{GrooteVaandrager1990}; the contribution of this project is adapting that idea to the timed setting, not proposing a new equivalence or algorithm.
+
+Branching bisimulation, introduced by van Glabbeek and Weijland, is a relation between states of two systems that ignores internal steps but---unlike weaker abstractions---does not allow those internal steps to change the available behaviours: an internal path used to answer an action must pass entirely through states that remain related to the source state \cite{GlabbeekWeijland1996}. In this way, the points at which future behaviour is chosen are preserved in addition to the sequence of observable actions. The target equivalence of this project, as defined in Chapter \ref{chap:background}, is weak timed bisimulation; what is borrowed from Groote and Vaandrager is the algorithmic structure of partition refinement. Chapter \ref{chap:method} explains this borrowing and its differences in more detail.
+
+\section{The Rebeca and Afra setting}
+
+\gls{RebecaLanguage} is an actor-oriented language for modelling concurrent and distributed systems. Each reactive object has its own state and message queue and communicates with other objects through asynchronous message passing. \gls{TimedRebecaLanguage} adds mechanisms for delays, deadlines, and computation time to this model \cite{Sirjani2004Thesis,SirjaniEtAl2004Rebeca,ReynissonEtAl2014TimedRebeca}. This structure is suitable for an intuitive description of a reactive system, but the combination of queues, actors, and time creates the same state-space growth problem.
+
+\gls{AfraTool} is a modelling and analysis environment for the Rebeca family. By bringing together the compiler, model checker, and visualisation tools, Afra makes the generated state space available for analysis \cite{AfraWebsite2026,AfraGitHub2026}. The input to this project is not Rebeca source code, but the timed transition system produced by this toolchain in the \lr{.statespace} format. The problem therefore lies at the boundary between semantic-model generation and analysis: how can the model be reduced, for a selected set of observable interactions, using weak timed bisimulation while also providing an inspectable witness that behaviour has been preserved?
+
+\section{Objectives and research questions}
+
+The main objective of this project is to turn the definition and pseudocode of weak timed reduction into an executable tool for Afra state spaces. This thesis does not propose a new equivalence algorithm; it adapts an existing definition to Afra's actual output contract, implements the reduction process, and provides repeatable evidence for the correctness of the result.
+
+The project pursues three questions:
+
+\begin{enumerate}
+\item Can Afra's timed output be read without manual editing and converted into a representation independent of Afra's user interface?
+\item After hiding interactions that were not selected, can a smaller quotient model be constructed and its relation to the input independently checked?
+\item What effect does splitting delay edges into unit steps have on the equivalence of the examples, and how much reduction does the method achieve on available inputs?
+\end{enumerate}
+
+To answer these questions, the following implementation objectives were set:
+
+\begin{itemize}
+\item extract and document the required part of Afra's \lr{TTS} file contract;
+\item implement hiding, delay refinement, weak-transition construction, and \gls{PartitionRefinement};
+\item construct and compress a \gls{QuotientSystem} together with a mapping of input states;
+\item develop an independent verifier for testing the relation between the delivered model and the input;
+\item record the artefacts, metrics, and tests needed to reproduce the evaluation.
+\end{itemize}
+
+\section{Scope and contributions}
+
+The implementation is limited to finite transition systems with discrete time and non-negative integer delays. The tool reads Afra's \lr{TTS} output and does not support \lr{FTTS}, dense time, direct compilation of Rebeca models, or integration as an Afra user-interface plug-in. By default, each multi-unit delay is split into unit steps; Section \ref{sec:unit-splitting} shows that this follows directly from the continuity property of timed transition systems and that, without it, the selected definition cannot be computed on the stored graph.
+
+The project delivers an independent Java tool with a command-line interface, a reader robust to the particular features of real Afra files, a traceable reduction pipeline, and a separate verifier. The main result is stored as lossless \lr{JSON}, a partition mapping, an Afra-compatible representation, a graph, and execution metrics \cite{AfraWeakTimedReduction2026}.
+
+The principal contribution is the tool itself. The Rebeca and Afra toolchain generates and displays timed state spaces, but a tool that reduces the same state space with respect to a set of observable interactions and weak timed bisimulation was not previously available to users of this toolchain \cite{AfraWebsite2026,AfraGitHub2026,RMCGitHub2026}. The value of this work lies in connecting the theoretical definition to Afra's actual data contract and to the engineering needs of this toolchain. No claim is made that the output model is minimal or canonical, nor is industrial scalability claimed.
+
+\section{Overall evaluation method}
+
+The implementation was examined at three levels. Unit tests measure file reading, weak-transition semantics, partition refinement, quotient construction, and relation verification. End-to-end tests run the packaged program from outside and check the artefacts, exit codes, and determinism of the result. Finally, evaluation uses two groups of inputs: four measurement inputs consisting of one small example and three versions of the Smart Home case study, and seven state spaces generated from real Rebeca models with the same Afra toolchain. Two Smart Home examples split a ten-unit delay into $7+\tau+3$ and $3+\tau+7$, respectively, to expose the method's sensitivity to delay-edge splitting. The metrics in Chapter \ref{chap:results} are reported directly from the recorded outputs of these runs.
+
+\section{Thesis structure}
+
+Chapter \ref{chap:background} presents the prerequisites of formal verification, model checking, reactive and timed systems, Rebeca and Afra, transition systems, and the definition of weak timed bisimulation. Chapter \ref{chap:method} describes the input contract, semantic decisions, algorithm stages, implementation architecture, and validation method. Chapter \ref{chap:results} reports the reduction results, semantic sensitivity, test coverage, execution times, and analysis of the findings. Finally, Chapter \ref{chap:conclusion} answers the project questions, summarises the contributions and limitations, and proposes directions for future work.

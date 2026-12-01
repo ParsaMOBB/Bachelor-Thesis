@@ -1,11 +1,21 @@
-# پایان‌نامهٔ پروژهٔ کارشناسی
+# Bachelor's Project Thesis
 
-این مخزن حاوی پایان‌نامهٔ من برای پروژهٔ کارشناسی است.
+This repository contains Amirparsa Mobed's bachelor's project thesis on reducing Rebeca semantic models using weak timed bisimulation.
 
-## محتویات مخزن
+## Repository layout
 
-- `template/`: نسخهٔ مرجع قالب LaTeX پروژهٔ کارشناسی است. این پوشه در مخزن نگه‌داری می‌شود تا ابزارهای هوش مصنوعی بتوانند با ساختار قالب، راهنمای نگارش و شیوهٔ درست استفاده از آن آشنا شوند. محتوای این پوشه ثابت است و تغییر نمی‌کند.
-- `thesis/`: آخرین وضعیت پایان‌نامه و سورس LaTeX آن در این پوشه قرار دارد.
-- `thesis.pdf`: آخرین خروجی PDF ساخته‌شده از پایان‌نامه است.
+- `template/` is the immutable reference LaTeX template.
+- `thesis/` contains the Persian source and its generated PDF.
+- `thesis-en/` contains the parallel English source and build entry point.
+- `thesis.pdf` is the latest Persian output. The English build writes `thesis-en/main.pdf`.
 
-قالب مورد استفاده از مخزن [sinamomken/tehran-thesis](https://github.com/sinamomken/tehran-thesis) گرفته شده است.
+The template is based on [sinamomken/tehran-thesis](https://github.com/sinamomken/tehran-thesis). The English source uses a standalone report layout so it can be compiled independently while reusing the thesis figures and bibliography.
+
+## Build the English version
+
+```sh
+cd thesis-en
+latexmk -xelatex -interaction=nonstopmode main.tex
+```
+
+If `latexmk` is unavailable, run `xelatex main.tex` twice followed by `bibtex main` and two further `xelatex` runs.

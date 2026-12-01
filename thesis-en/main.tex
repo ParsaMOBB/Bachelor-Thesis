@@ -1,0 +1,55 @@
+\documentclass[12pt,a4paper,oneside]{report}
+\usepackage{fontspec}
+\setmainfont[Path=font/,Extension=.ttf,UprightFont=LiberationSerif-Regular,BoldFont=LiberationSerif-Bold,ItalicFont=LiberationSerif-Italic,BoldItalicFont=LiberationSerif-BoldItalic]{LiberationSerif}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx,amsmath,amssymb,amsthm,booktabs,longtable,tabularx,setspace,tikz,xcolor}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{hyperref}
+\graphicspath{{img/}}
+\onehalfspacing
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+% The English edition prints glossary names in English. \lr is a no-op so
+% chapter sources can keep the same identifier markup as the Persian thesis.
+\newcommand{\lr}[1]{#1}
+\newcommand{\newword}[4]{%
+  \expandafter\gdef\csname glsname@#1\endcsname{#2}%
+}
+\newcommand{\gls}[1]{%
+  \ifcsname glsname@#1\endcsname
+    \csname glsname@#1\endcsname
+  \else
+    \PackageError{thesis-en}{Unknown glossary key #1}{}%
+  \fi
+}
+\newcommand{\glspl}[1]{%
+  \ifcsname glspl@#1\endcsname
+    \csname glspl@#1\endcsname
+  \else
+    \gls{#1}%
+  \fi
+}
+\newcommand{\setglsplural}[2]{\expandafter\gdef\csname glspl@#1\endcsname{#2}}
+\input{tex/words}
+\setglsplural{FormalMethod}{Formal Methods}
+\setglsplural{ReactiveSystem}{Reactive Systems}
+\setglsplural{EndToEndTesting}{End-to-End Tests}
+\title{Reduction of Rebeca Semantic Models Using Weak Timed Bisimulation}
+\author{Amirparsa Mobed\\Supervisor: Dr. Fatemeh Ghassemi Esfahani}
+\date{September 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+Model checking explores a system's state space to verify desired properties. For concurrent real-time models, that space can become too large to inspect or compare. This thesis presents a post-generation reduction tool for Afra timed state-space exports. The tool hides interactions not selected by the user, computes weak timed bisimilarity classes, constructs a quotient transition system, and independently verifies the resulting relation. The implementation adapts partition refinement for branching bisimulation to discrete timed transition systems. Experiments on Rebeca and Afra examples show that the quotient preserves selected observable behaviour while reducing the model presented to subsequent analysis.
+\end{abstract}
+\tableofcontents
+\include{tex/chapter1}
+\include{tex/chapter2}
+\include{tex/chapter3}
+\include{tex/chapter4}
+\include{tex/chapter5}
+\bibliographystyle{plain}
+\bibliography{tex/MyReferences}
+\end{document}

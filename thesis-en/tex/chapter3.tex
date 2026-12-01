@@ -1,0 +1,397 @@
+% !TeX root=../main.tex
+\chapter{Design and Implementation Method}
+\label{chap:method}
+
+\section{Introduction}
+
+The aim of this project is to build a tool that receives the timed state space exported by Afra, hides interactions outside the set the user cares about, partitions states by weak timed bisimulation, and returns the resulting quotient system. The algorithm's input is a finite transition system, not Rebeca source code; generating the state space therefore remains the responsibility of the Rebeca and Afra toolchain. The resulting implementation is kept under the name \lr{awtr} in the project repository \cite{AfraWeakTimedReduction2026}.
+
+The method combines algorithm design, software engineering, and empirical evaluation. The real contract of Afra's output file was first extracted from its official generator and readers. The algorithm was then adapted, for the timed case, from partition refinement---the idea Groote and Vaandrager used for branching bisimulation \cite{GrooteVaandrager1990}---and the treatment of delays was fixed by the properties in Definition \ref{def:tts-properties}. After the partition is built, a \gls{QuotientSystem} is produced and checked by an independent verifier. Finally, the tool's behaviour was measured with unit tests, \glspl{EndToEndTesting}, and the evaluation inputs. This chapter explains the method and the design decisions; Chapter \ref{chap:results} reports the recorded results.
+
+\section{Problem statement, input, and output}
+
+Suppose that, after the input file has been read, the finite timed transition system is represented as
+\[
+T=(S,s_0,\mathit{Act}\cup\{\tau\}\cup\mathbb{N}_{>0},\rightarrow).
+\]
+$S$ is the set of states, $s_0$ is the initial state, $\mathit{Act}$ is the set of named interactions, and $d\in\mathbb{N}_{>0}$ is the label of a passage of exactly $d$ time units. On each run the user designates a subset $O\subseteq\mathit{Act}$ as the observable interactions. Every other interaction is mapped to $\tau$, and the stable partition corresponding to Definition \ref{def:weak-timed-bisimulation} is then computed.
+
+The main output is not only a yes or no answer. The tool must produce three related objects: a mapping from each input state to its equivalence class, the quotient transition system, and a relation showing that the input and output models have the same behaviour under the chosen definition. In addition, so that every run can be repeated, the observable interactions, the input hash, the tool version, the commit identifier, the runtime, and the sizes before and after reduction are recorded \cite{AfraWeakTimedReduction2026}.
+
+The method is limited to discrete time and non-negative integer delays. Dense-time inputs, the \lr{FTTS} semantics, strong-bisimulation checking, and direct compilation of Rebeca code are not implemented in this project. The goal is also to build a smaller, verified model; the output is not claimed to be minimal or unique.
+
+\section{Processing flow}
+
+Figure \ref{fig:reduction-pipeline} shows the data path from the Afra file to the output artifacts. The boundary between reading the file and the algorithm core is kept explicit, so changing the data source does not change the logic of \gls{Hiding}, \gls{PartitionRefinement}, or quotient construction.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+stage/.style={draw, rounded corners, align=center, text width=3.15cm, minimum height=1.05cm, font=\small},
+flow/.style={->, thick}
+]
+\node[stage] (input) at (-4.8,0) {Afra \lr{TTS} export\\\lr{.statespace}};
+\node[stage] (read) at (0,0) {Read and\\validate};
+\node[stage] (hide) at (4.8,0) {Drop unreachable states\\and hide labels};
+\node[stage] (unit) at (4.8,-2.15) {Split multi-unit\\delays};
+\node[stage] (weak) at (0,-2.15) {Build the weak\\transition relation};
+\node[stage] (partition) at (-4.8,-2.15) {Refine the partition\\until it is stable};
+\node[stage] (quotient) at (-4.8,-4.3) {Build and compress\\the quotient};
+\node[stage] (verify) at (0,-4.3) {Independently verify\\the relation};
+\node[stage] (output) at (4.8,-4.3) {Reduced model, partition,\\and run metrics};
+\draw[flow] (input) -- (read);
+\draw[flow] (read) -- (hide);
+\draw[flow] (hide) -- (unit);
+\draw[flow] (unit) -- (weak);
+\draw[flow] (weak) -- (partition);
+\draw[flow] (partition) -- (quotient);
+\draw[flow] (quotient) -- (verify);
+\draw[flow] (verify) -- (output);
+\end{tikzpicture}
+\caption{Processing flow in the timed state-space reduction tool.}
+\label{fig:reduction-pipeline}
+\end{figure}
+
+This separation has two benefits. First, each stage has a definite contract and can be tested on its own. Second, the output verifier does not reuse the partition-refinement implementation, so a shared error in computing the weak relation and in checking it is not easily hidden.
+
+\section{Reading Afra output}
+
+\subsection{The TTS file contract}
+
+The structure of a \lr{.statespace} file was determined by inspecting the official \lr{RMC} generator, Afra's data schema, and two official state-space readers \cite{AfraGitHub2026,RMCGitHub2026,StateSpaceTransformerGitHub2026,StateSpaceAnalysisGitHub2026}. The rules that affect the implementation directly are listed in Table \ref{tab:afra-contract}.
+
+\begin{table}[htbp]
+\caption{The part of the Afra state-space contract used by the tool}
+\label{tab:afra-contract}
+\centering
+\onehalfspacing
+\begin{tabularx}{0.94\textwidth}{|l|X|}
+\hline
+File component & Interpretation in the tool \\
+\hline
+\lr{state/@id} & The state identifier is kept as a string, without interpreting its internal structure. \\
+\hline
+First \lr{state} element & This is the initial state; the \lr{--initial-state} option can replace it explicitly. \\
+\hline
+\lr{messageserver} & The \lr{title} attribute is the base identity of an interaction; the \lr{owner.title} form can also be selected to remove ambiguity. \\
+\hline
+\lr{time/@value} & This is the elapsed duration and must be a non-negative integer. \\
+\hline
+\lr{executionTime} and \lr{shift} & These are retained for traceability, but they do not contribute to the transition duration. \\
+\hline
+\end{tabularx}
+\end{table}
+
+There is an apparent inconsistency in real output: the \lr{RMC} generator opens the \lr{transitionsystem} root element but does not write its closing tag. A real file is therefore not well-formed \lr{XML} for a strict parser. This project's reader inspects the end of the file and appends the closing tag to the input stream only when it is absent. The file can thus be consumed without hand editing, and files that already have a closing tag are accepted as well \cite{RMCGitHub2026,StateSpaceAnalysisGitHub2026,AfraWeakTimedReduction2026}.
+
+Only \lr{TTS} exports are suitable for timed reduction, because in that case the passage of time is recorded as separate \lr{time} elements. In an \lr{FTTS} export, time is merged into message transitions and there is no independent delay edge for the present algorithm. The reader also rejects a duplicate state identifier, an undefined source or target, a negative or fractional time, a message that lacks the required attributes, and a transition that carries both a message label and a time label. \lr{DTD} processing and external entities are disabled.
+
+\subsection{The data-source boundary}
+
+The file reader is one implementation of the \lr{TransitionSystemSource} interface. That interface has a single operation, which builds the raw representation of the system. The raw representation preserves the sender name, the message owner and title, and the auxiliary timing information. A separate stage then turns it into the transition system used by the algorithm. An in-memory source implements the same interface, and a contract test shows that both sources reach the same domain model and the same reduction result. This boundary makes it possible to add an in-process adapter for Afra without making the reduction core depend on user-interface classes or on \lr{XML} \cite{AfraWeakTimedReduction2026}.
+
+\section{Selecting observations and preprocessing}
+
+The set of observable interactions is supplied at runtime with the \lr{--observable} option. A plain name such as \lr{getSense} matches the message title for every owner; a qualified form such as \lr{controller.getSense} accepts only that owner. Matching is case-sensitive. This decision avoids unintentionally merging two distinct identifiers and agrees with the identity recorded in Afra's output \cite{StateSpaceAnalysisGitHub2026,StateSpaceTransformerGitHub2026}.
+
+If $\alpha$ is a named interaction and $O$ is the set selected by the user, the hiding function acts as follows:
+\[
+h_O(\alpha)=
+\begin{cases}
+\alpha & \alpha\in O,\\
+\tau & \alpha\notin O.
+\end{cases}
+\]
+An unlabelled passage and a zero-time passage are also turned into $\tau$. Titles that Afra records with the prefix \lr{tau=>}, as the continuation of a message execution, are not made observable by a plain name. After hiding, only the subsystem reachable from the initial state is kept. The tool also reports observable names that match no input transition, because a typo in this option can unintentionally hide every interaction.
+
+\section{Why delay edges are split into unit steps}
+\label{sec:unit-splitting}
+\label{sec:time-semantics-decision}
+
+The most important semantic decision in this project is to split every delay edge of duration $d$ into $d$ unit edges. This is not an optimisation or an implementation preference. Without it, the partition algorithm cannot compute Definition \ref{def:weak-timed-bisimulation} on Afra's output. The reason is the distance between two things: the timed transition system that describes the model, and the finite graph that Afra stores of it.
+
+\subsection{The problem: states with no counterpart in the stored graph}
+
+Consider the two systems below, in which $a$ is the only observable action:
+\[
+\begin{array}{rcl}
+A:\quad q_0 & \xrightarrow{2} & q_1\xrightarrow{3}q_2\xrightarrow{a}q_3,\\[2mm]
+B:\quad p_0 & \xrightarrow{5} & p_1\xrightarrow{a}p_2.
+\end{array}
+\]
+Both systems have exactly one observable behaviour: after five time units, action $a$ occurs. By Definition \ref{def:weak-timed-bisimulation} they are weak timed bisimilar, because the weak transition relation is defined by the \emph{existence of an execution} of a given total duration, not by the existence of a single edge. In $A$ there is an execution from $q_0$ to $q_2$ of total duration 5 with no observable action, so $q_0\overset{5}{\Rightarrow}q_2$ holds, and $p_0\overset{5}{\Rightarrow}p_1$ holds as well.
+
+Now suppose we try to build such a relation only among the states written in these two graphs. The state $q_1$, the instant ``two units have elapsed'', exists explicitly in $A$. Because $q_0\overset{2}{\Rightarrow}q_1$ holds, the relation must find a partner for $q_1$ in $B$. But $B$ has no state written for the instant ``two units have elapsed'': the only delay transition is a five-unit edge, and $p_0\overset{2}{\Rightarrow}p'$ does not hold for any $p'$ among $\{p_0,p_1,p_2\}$. Consequently $q_1$ is paired with nothing and construction of the relation fails, even though the two systems are equivalent by the definition.
+
+\subsection{The solution: using continuity}
+
+This apparent contradiction comes from a mistake at the level of the analysis. By Definition \ref{def:tts-properties}, the transition relation of a timed transition system has the \emph{continuity} property: if $p_0\xrightarrow{5}p_1$ and $5=2+3$, then there is a configuration $p'$ such that
+\[
+p_0\xrightarrow{2}p'\xrightarrow{3}p_1 .
+\]
+The intermediate instant ``two units have elapsed'' therefore necessarily exists in the \emph{timed transition system} $B$. What does not exist is its \emph{explicit representation} in Afra's output file. Afra records only a number of delay edges of given durations and does not write the intermediate configurations, because its usual analyses do not need them.
+
+For the partition algorithm to work on this same finite graph, those intermediate configurations required by the definition must be built explicitly. In general this is impossible: in dense time there are infinitely many instants between any two instants. In this project, however, as stated earlier, the time domain is $\mathbb{T}=\mathbb{N}$ and every recorded duration is an integer. A smallest time unit therefore exists, and the only intermediate instants that can be the source or target of a transition are the integer instants. It is enough, before the algorithm runs, to rewrite every edge $s\xrightarrow{d}t$ with $d>1$ as the chain
+\[
+s\xrightarrow{1}v_1\xrightarrow{1}v_2\xrightarrow{1}\cdots
+\xrightarrow{1}v_{d-1}\xrightarrow{1}t.
+\]
+The states $v_i$ are the intermediate configurations whose existence continuity guarantees. Their identifiers are chosen fresh and unique so that they are not confused with states declared in the input. After this rewriting, the example above is solved correctly: the intermediate state in $B$ corresponding to $q_1$ has been built, and the relation can be completed.
+
+The rewriting has a further algorithmic benefit. Afterwards, the only time label in the model is the unit delay, and weak reachability of duration $d$ is the $d$-fold composition of unit weak reachability. The set of labels that partition refinement must examine therefore stays finite and small, and the algorithm does not have to generate every reachable duration separately. In other words, after this rewriting the passage of time and the execution of an action look the same to the partition algorithm, and both are examined by one mechanism.
+
+\subsection{Cost and a control limit}
+
+The cost of this method is the addition of
+\[
+\sum_{e\in E_{time}}(d_e-1)
+\]
+intermediate states: the amount of work depends directly on the size of the model's time constants. The tool has a configurable ceiling on the number of added states and, if that ceiling is crossed, stops with an error message instead of letting memory grow without control. This solution is sufficient for the present evaluation models, but in models with large time constants it can be the main consumer of memory. Chapter \ref{chap:conclusion} describes a route that would obtain the same result without splitting edges.
+
+\subsection{Two execution modes and their semantic difference}
+
+The implementation does not hide this decision. It exposes it as the \lr{--time-semantics} option:
+
+\begin{itemize}
+\item The \lr{unit} mode, which is the default and the basis of every result reported in this thesis. Delay edges are split as described above, and what is computed is exactly the partition corresponding to Definition \ref{def:weak-timed-bisimulation}.
+\item The \lr{strict} mode, which leaves delay edges unchanged and accepts as time labels only the durations recorded in the input file.
+\end{itemize}
+
+It must be stated explicitly that the result of \lr{strict} mode is not a weak timed bisimulation in the sense of Definition \ref{def:weak-timed-bisimulation}, and applying that name to it is misleading. That mode in effect accepts the input transition relation as stored and does not use the continuity property of Definition \ref{def:tts-properties}. It therefore works on a structure that does not have the standard properties of a timed transition system. It is retained only for diagnosis: it shows which results really depend on splitting edges, so the project's semantic decision is not hidden in the code and can be reviewed. Section \ref{sec:semantic-sensitivity} measures this difference on real examples. The project's goal and semantic contract are, in every case, the \lr{unit} mode.
+
+The two \lr{mood} models in Chapter \ref{chap:results} show the same situation in a real Rebeca model: in one of them a five-unit wait is recorded as one edge, and in the other the same wait appears as two units, an internal step, and three units.
+
+\section{Constructing the weak transition relation}
+
+After the time refinement, the $\tau$ closure of each state is computed by a depth-first traversal. Then, for each observable label and for the unit-delay label, the set of targets of $\tau^*\ell\tau^*$ is built. The $\tau$ closure also takes part in refinement as the empty move; this is the zero-duration case in Definition \ref{def:weak-transition}. Dropping that case can hide an internal branch that leads to deadlock from the algorithm.
+
+In the implementation, states are numbered once and target sets are stored in a \lr{BitSet}. Unions of targets and comparisons of signatures therefore use bitwise operations. The order of states is taken from the input, and labels are kept sorted, so that running again on the same input produces the same textual artifacts \cite{AfraWeakTimedReduction2026}.
+
+\section{The base idea: partition refinement for branching bisimulation}
+\label{sec:branching-algorithm}
+
+The reduction algorithm implemented in this project is not a new algorithm built from scratch. Its structure is taken from the known algorithm of Groote and Vaandrager for computing branching bisimulation on labelled transition systems, and adapted to the timed case \cite{GrooteVaandrager1990}. Before the project's algorithm is described, that algorithm's idea must be stated carefully enough to show what is borrowed and what is changed.
+
+\subsection{The coarsest-partition problem}
+
+The starting point of this family of algorithms is the \emph{coarsest partition} problem formulated by Paige and Tarjan \cite{PaigeTarjan1987}. Instead of searching all possible relations between states, one starts from a coarse partition and splits it until it is stable. The key term is \emph{stability}: a partition $P$ is stable with respect to a block $B'$ and a label $a$ when, for every block $B\in P$, either every member of $B$ can reach $B'$ by action $a$, or none of them can. If a block violates this condition, it is split into the two parts ``can reach'' and ``cannot reach'', and the pair $(B',a)$ is called a \emph{splitter}.
+
+Three observations make the method efficient. First, every split makes the partition finer, and because the number of states is finite the process must terminate. Second, split blocks are never merged again, so the final partition is unique. Third, the final partition is the \emph{coarsest} stable partition: it does not keep two states that are really distinguishable in one class, and it does not needlessly separate two indistinguishable states. For strong bisimulation, this partition is exactly the desired equivalence classes \cite{PaigeTarjan1987,BaierKatoen2008}.
+
+\subsection{What Groote and Vaandrager added}
+
+If the model has internal actions, the condition above is too strict. A $\tau$ step should not distinguish two states merely by existing. Groote and Vaandrager solved this with the notion of an \emph{inert} $\tau$ transition: the transition $s\xrightarrow{\tau}t$ is inert in the current partition when $s$ and $t$ are in the same block. Such a step has not changed the behavioural class, and the algorithm ignores it; this is the first clause of Definition \ref{def:branching-bisimulation} \cite{GrooteVaandrager1990,GlabbeekWeijland1996}.
+
+With this notion, the stability condition is rewritten: block $B$ is stable with respect to the pair $(B',a)$ when either every member of $B$ can reach $B'$ by a sequence of inert $\tau$ transitions---that is, without leaving $B$---followed by one $a$ transition, or none of them can. The internal paths allowed in a response are exactly those that do not leave the behavioural class. Each time a block is split, transitions that were previously inert may no longer be inert, so the algorithm must examine the affected blocks again. This repetition continues until no splitter remains. The resulting algorithm has time complexity $O(n(n+m))$ and space complexity $O(n+m)$, where $n$ is the number of states and $m$ the number of transitions \cite{GrooteVaandrager1990}; later versions have brought this bound to $O(m\log n)$ \cite{GrooteEtAl2017}.
+
+\subsection{What changes in this project}
+
+This project's algorithm keeps the three elements above: starting from a coarse partition, splitting blocks according to the blocks that can be reached, and continuing until stability. It also has three main differences:
+
+\begin{enumerate}
+\item \textbf{The target equivalence.} The criterion in this project is \emph{weak} timed bisimulation, not branching bisimulation. The requirement that intermediate states of an internal path belong to the same class---the condition $(p,q_1)\in R$ in Definition \ref{def:branching-bisimulation}---is therefore dropped, and the full $\tau$ closure is used instead of inert $\tau$ paths. This decision comes from Definition \ref{def:weak-timed-bisimulation}, which is the basis accepted for the project, not from an algorithmic preference.
+\item \textbf{Time in the label set.} In a timed model, a transition label may also be a duration. After the rewriting of Section \ref{sec:unit-splitting}, the only time label is the unit delay. Time therefore takes part in the same stability mechanism as an ordinary action, and a separate label does not have to be built for every possible duration.
+\item \textbf{Signature-based splitting.} Instead of selecting one splitter pair in each round, this implementation builds, for each state, a signature from the set of reachable blocks and splits every block in one pass according to its signature. This simpler form yields the same stable partition, but it does not reach the optimal complexity bound of the sources above. It is sufficient for the size of this project's models, and Chapter \ref{chap:conclusion} lists improving it as future work.
+\end{enumerate}
+
+\section{Partition refinement}
+
+The algorithm below is the scheme of Section \ref{sec:branching-algorithm}, rewritten for weak timed bisimulation with the three changes just stated. It begins with the one-block partition $P_0=\{S\}$. For the current partition $P$ and a label $\ell$, the set of blocks reachable from $s$ is
+\[
+R_P(s,\ell)=\{[t]_P\mid s\overset{\ell}{\Rightarrow}_W t\}.
+\]
+The signature of each state is built from its current block, the sets of blocks reachable under every label, and the blocks present in the $\tau$ closure:
+\[
+\operatorname{Sig}_P(s)=
+\Bigl([s]_P,\bigl(R_P(s,\ell)\bigr)_{\ell\in L},
+\{[t]_P\mid t\in\tau^*(s)\}\Bigr).
+\]
+States of one block that have different signatures are separated. Including $[s]_P$ in the signature guarantees that later rounds only split existing blocks and that two separated blocks are not merged again. The process ends when no new signature splits a block. The resulting partition is stable and computes the weak timed bisimulation classes for the semantics of the input.
+
+Algorithms \ref{alg:tau-closure}--\ref{alg:partition-refinement} show the pseudocode of this process in four stages. Separating the stages makes clear how the weak relation is built from direct transitions and exactly what each round uses to split the partition. In these algorithms, $C_\tau(s)$ is the internal-action closure of state $s$, $L$ is the set of labels other than $\tau$, and $W$ is the weak transition relation. In the default implementation, unit refinement is performed before these stages and the only time label in $L$ is one unit; in the diagnostic \lr{strict} mode, $L$ also contains the durations recorded on the input edges.
+
+Algorithm \ref{alg:tau-closure} computes the internal closure of a state. The closure contains every state reachable by zero or more internal transitions. Adding $s$ itself to the initial set also covers the empty internal move. The \lr{visited} set prevents states from being examined twice and guarantees that the traversal terminates in the presence of $\tau$ cycles.
+
+\begin{algorithm}[htbp]
+\onehalfspacing
+\caption{\lr{Tau Closure}}
+\label{alg:tau-closure}
+\begin{algorithmic}[1]
+\REQUIRE A transition system $T=(S,L\cup\{\tau\},\rightarrow)$ and a state $s\in S$
+\ENSURE All states reachable from $s$ through zero or more $\tau$ transitions
+\STATE $\mathit{visited}\gets\{s\}$
+\STATE $\mathit{stack}\gets[s]$
+\WHILE{$\mathit{stack}$ is not empty}
+    \STATE $x\gets\operatorname{pop}(\mathit{stack})$
+    \FOR{each transition $(x,\tau,y)\in\rightarrow$}
+        \IF{$y\notin\mathit{visited}$}
+            \STATE $\mathit{visited}\gets\mathit{visited}\cup\{y\}$
+            \STATE $\operatorname{push}(\mathit{stack},y)$
+        \ENDIF
+    \ENDFOR
+\ENDWHILE
+\RETURN $\mathit{visited}$
+\end{algorithmic}
+\end{algorithm}
+
+Algorithm \ref{alg:weak-successors} places one non-$\tau$ label between two internal closures. If $\ell$ is an observable action, the output is $\tau^*\ell\tau^*$; if $\ell$ is a time label, the output is the targets of the weak transition of that duration. In \lr{unit} mode, repeating this unit relation builds the larger durations.
+
+\begin{algorithm}[htbp]
+\onehalfspacing
+\caption{\lr{Weak Successors for One Label}}
+\label{alg:weak-successors}
+\begin{algorithmic}[1]
+\REQUIRE A transition system $T$, tau closures $C_\tau$, a state $s$, and a label $\ell\neq\tau$
+\ENSURE The targets of the weak step $s\overset{\ell}{\Rightarrow}_W t$
+\STATE $\mathit{targets}\gets\varnothing$
+\FOR{each state $x\in C_\tau(s)$}
+    \FOR{each transition $(x,\ell,y)\in\rightarrow$}
+        \FOR{each state $t\in C_\tau(y)$}
+            \STATE $\mathit{targets}\gets\mathit{targets}\cup\{t\}$
+        \ENDFOR
+    \ENDFOR
+\ENDFOR
+\RETURN $\mathit{targets}$
+\end{algorithmic}
+\end{algorithm}
+
+Algorithm \ref{alg:weak-relation} performs the two preceding computations for every state and every label. Besides $W$, its output also keeps the internal closures, because $C_\tau(s)$ is the zero-duration case of Definition \ref{def:weak-transition} and must be examined in partition refinement like the other weak moves.
+
+\begin{algorithm}[htbp]
+\onehalfspacing
+\caption{\lr{Weak Transition Relation}}
+\label{alg:weak-relation}
+\begin{algorithmic}[1]
+\REQUIRE A timed transition system $T=(S,\mathit{Act}\cup\{\tau\}\cup D,\rightarrow)$
+\ENSURE Tau closures $C_\tau$, non-tau labels $L$, and weak relation $W$
+\FOR{each state $s\in S$}
+    \STATE $C_\tau(s)\gets\operatorname{TauClosure}(T,s)$
+\ENDFOR
+\STATE $L\gets\{\ell\mid (x,\ell,y)\in\rightarrow\ \land\ \ell\neq\tau\}$
+\STATE $W\gets\varnothing$
+\FOR{each state $s\in S$}
+    \FOR{each label $\ell\in L$}
+        \STATE $A\gets\operatorname{WeakSuccessors}(T,C_\tau,s,\ell)$
+        \FOR{each state $t\in A$}
+            \STATE $W\gets W\cup\{(s,\ell,t)\}$
+        \ENDFOR
+    \ENDFOR
+\ENDFOR
+\RETURN $(C_\tau,L,W)$
+\end{algorithmic}
+\end{algorithm}
+
+Algorithm \ref{alg:partition-refinement} begins by placing every state in one block. In each round, the set of blocks reachable under each label and the set of blocks in the internal closure are computed for every state. Two states remain in one block only when their current block and all of these sets are the same. Comparing the $\mathit{nextBlock}$ array with $\mathit{block}$ makes the stopping condition explicit.
+
+\begin{algorithm}[htbp]
+\onehalfspacing
+\caption{\lr{Stable Partition Refinement}}
+\label{alg:partition-refinement}
+\begin{algorithmic}[1]
+\REQUIRE States $S$, tau closures $C_\tau$, labels $L$, and weak relation $W$
+\ENSURE The coarsest stable partition $P$
+\FOR{each state $s\in S$}
+    \STATE $\mathit{block}[s]\gets 0$
+\ENDFOR
+\REPEAT
+    \STATE $\mathit{signatureIds}\gets$ an empty ordered map
+    \FOR{each state $s\in S$}
+        \FOR{each label $\ell\in L$}
+            \STATE $R_\ell(s)\gets\{\mathit{block}[t]\mid(s,\ell,t)\in W\}$
+        \ENDFOR
+        \STATE $R_{\tau^*}(s)\gets\{\mathit{block}[t]\mid t\in C_\tau(s)\}$
+        \STATE $\sigma(s)\gets(\mathit{block}[s],(R_\ell(s))_{\ell\in L},R_{\tau^*}(s))$
+        \IF{$\sigma(s)\notin\mathit{signatureIds}$}
+            \STATE Assign the next unused block id to $\mathit{signatureIds}[\sigma(s)]$.
+        \ENDIF
+        \STATE $\mathit{nextBlock}[s]\gets\mathit{signatureIds}[\sigma(s)]$
+    \ENDFOR
+    \STATE $\mathit{changed}\gets(\mathit{nextBlock}\neq\mathit{block})$
+    \STATE $\mathit{block}\gets\mathit{nextBlock}$
+\UNTIL{$\mathit{changed}=\mathit{false}$}
+\STATE $P\gets\bigl\{\{s\in S\mid\mathit{block}[s]=i\}\mid i\text{ is an assigned id}\bigr\}$
+\RETURN $P$
+\end{algorithmic}
+\end{algorithm}
+
+The signature-based implementation examines, in each round, the set of target blocks for every state and every label, and it has at most as many rounds as there are states. More advanced refinement algorithms with a better asymptotic bound exist, but the present method matches the project pseudocode directly and has been sufficient for the largest available input, which has 42 states before time refinement. Chapter \ref{chap:results} does not claim scalability beyond that size.
+
+\section{Quotient construction and time compression}
+
+When the quotient is built, each equivalence class becomes a state, and if an edge labelled $\ell$ goes from a member of class $B$ to a member of class $B'$, the edge $B\xrightarrow{\ell}B'$ is created. A $\tau$ self-loop inside a class is removed, because it adds nothing to that class's internal closure.
+
+The direct quotient of the refined system has only unit edges. A ten-unit wait can therefore create several intermediate classes and can make even an apparently reduced model larger than the input. To avoid this, a maximal chain of classes that have only one incoming time edge and one outgoing time edge, are not the initial state, and have no choice or observable action, is turned into one edge of the summed duration. The strict structural condition of this stage prevents deletion of a point at which a behavioural choice is made.
+
+For this reason, the number of partition classes is not necessarily the same as the number of output states. Each class either becomes a quotient state or has its position recorded on a compressed delay edge. The file \lr{partition.json} keeps this mapping. The information needed to expand multi-unit edges again is also stored, so that the verifier can compare the delivered model with the refined system exactly.
+
+\section{Independent verification of the output}
+
+The verifier checks the relation between states of the refined system and the quotient model directly against the definition of weak timed bisimulation. For every related pair, every empty move and every weak transition on one side must be answered by a transition with the same label on the other side, and the targets must remain related. This check is performed in both directions. The initial states must also be related.
+
+The verifier does not use the closures computed in the reducer. For example, it rebuilds closures with ordinary sets, whereas the reducer keeps targets in a \lr{BitSet}. Complete logical independence is not claimed, because both components share a semantic definition. The separation of the code does mean, however, that a local error in the reducer's indexing or bitwise operations is not automatically repeated in the verifier.
+
+To show that the verifier can reject, five destructive changes are applied to the quotient model: deleting an edge, changing a label, changing a duration, changing a target, and adding an edge. The verifier is expected to reject all of these changes.
+
+\section{Software architecture and execution interface}
+
+The implementation is built with Java 17 and \lr{Maven}. The Java version and the build-plugin versions are aligned with the official repositories of the Rebeca compiler and model checker \cite{RebecaCompilerGitHub2026,RebecaModelCheckerGitHub2026}. There is no runtime dependency outside the \lr{JDK}. Files are read with \lr{StAX}, and \lr{JSON} is produced by a small deterministic writer. This choice reduces the chance of library conflicts if the tool is later integrated with Afra's \lr{Eclipse}-based environment.
+
+The main packages have the following responsibilities:
+
+\begin{itemize}
+\item \lr{afra} and \lr{source}: reading the file and turning a data source into the raw representation;
+\item \lr{tts}: the immutable, validated representation of the transition system;
+\item \lr{weak}: time refinement, construction of weak transitions, and partition refinement;
+\item \lr{quotient}: quotient construction and compression of time chains;
+\item \lr{verify}: independent checking of the output relation;
+\item \lr{report}: production of artifacts and metrics;
+\item \lr{app}: coordinating the stages and the command-line interface.
+\end{itemize}
+
+The \gls{CommandLineInterface} has four commands: \lr{inspect}, for examining the contents of an input; \lr{reduce}, for reducing one system; \lr{equivalent}, for comparing the initial states of two systems; and \lr{visualize}, for producing a \lr{Graphviz} rendering. The main logic is in \lr{ReductionService}, and the command line only manages options and the exit code. The same flow can therefore be called from Java code without creating a separate process. Exit code zero means success, one a negative semantic result, two invalid input, and three a violation of an internal invariant.
+
+\section{Output artifacts}
+
+Table \ref{tab:output-artifacts} shows the role of the five files produced for each reduction. None of these files replaces all of the others on its own. For example, the Afra-compatible rendering is suitable for viewing, but it does not keep class membership or the full origin of edges.
+
+\begin{table}[htbp]
+\caption{Artifacts produced for each reduction run}
+\label{tab:output-artifacts}
+\centering
+\onehalfspacing
+\begin{tabularx}{0.94\textwidth}{|l|X|}
+\hline
+File & Contents and use \\
+\hline
+\lr{reduced.json} & The primary, lossless representation of the reduced model, including labels, class members, and the observation set. \\
+\hline
+\lr{partition.json} & The membership of each input state in a class, and its position in the reduced model. \\
+\hline
+\lr{reduced.statespace} & A view compatible with Afra's state-space viewer; this view is lossy because of the limits of the data schema. \\
+\hline
+\lr{reduced.dot} & A \lr{DOT} graph for drawing the structure of the quotient model. \\
+\hline
+\lr{metrics.json} & Sizes, reduction ratios, time and memory, the verification result, and run-traceability information. \\
+\hline
+\end{tabularx}
+\end{table}
+
+A deterministic order of states, classes, and edges makes the four structural artifacts byte-for-byte equal across two identical runs. Runtime and peak memory naturally vary in \lr{metrics.json}. The \lr{SHA-256} hash of the input and the commit identifier connect each result to the file and the version that produced it.
+
+\section{Validation and reproducibility plan}
+
+Validation was carried out at three levels. At the semantic level, small examples check the expected partition, the $\tau$ closure, observations, delays, deadlock, and invalid input. At the quotient level, completeness of the partition, validity of edge targets, the relation of the initial state, and rejection of deliberate mutations are checked. At the end-to-end level, a \lr{.statespace} file is given to the packaged program and the exit code, the state counts, and the contents of every artifact are checked. The numerical details of these tests are in Chapter \ref{chap:results}.
+
+The main commands for repeating the build and the tests of the recorded project version are:
+
+\begin{verbatim}
+mvn clean package
+python3 tests/e2e/run_e2e.py
+python3 evaluation/run_evaluation.py
+\end{verbatim}
+
+The first command builds the software and the unit tests, the second tests the packaged interface as an external user would, and the third regenerates the evaluation summary and the raw metrics. The inputs, scripts, and recorded results are in the project repository \cite{AfraWeakTimedReduction2026}.
+
+\section{Summary}
+
+The method of this project is a traceable chain from Afra's \lr{TTS} export to a quotient model. The observation set is explicit, the difference between the two delay interpretations has been turned into an option and a test, partition refinement stays separate from the input contract, and the delivered model is checked by another implementation of the transfer conditions. The next chapter shows what these decisions produced on the evaluation examples, and how far the evidence supports the correctness and the cost of the method.

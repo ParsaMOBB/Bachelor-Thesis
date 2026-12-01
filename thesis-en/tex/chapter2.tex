@@ -1,0 +1,243 @@
+% !TeX root=../main.tex
+\chapter{Theoretical Background and Definitions}
+\label{chap:background}
+
+This chapter introduces the concepts needed to follow the problem and method of this project. It assumes that the reader is familiar with general undergraduate computer-engineering topics, but not with formal methods or timed systems. Each topic is therefore first presented intuitively and then, wherever later discussion requires mathematical precision, formally. The aim is not to provide a comprehensive reference for any of these areas; a reader familiar with a topic may skip its section.
+
+Some terms in this field do not have the same definition in all sources. For example, the time domain may be discrete or dense, an internal action may be denoted by $\tau$ in one source and by $\varepsilon$ in another, and timed bisimulation may be strong or weak \cite{AlurDill1990,BerardEtAl2008,LiebEtAl2025,ReynierSangnier2009}. These differences are not merely verbal and can change model behaviour and analysis results. The formal definitions in this chapter therefore establish the thesis's exact convention. In particular, the reference structure throughout the thesis is a \gls{TimedTransitionSystem}, and the weak timed definition, together with the standard properties of the transition relation, is taken from Berard and colleagues \cite{BerardEtAl2008}.
+
+The chapter begins with why software verification is needed and, after introducing model checking and real-time systems, presents the actor model, Rebeca, and Afra. It then defines labelled and timed transition systems, examines behavioural equivalences—including branching bisimulation, from which this project's algorithmic idea is taken—and gives the definition of weak timed bisimulation. Finally, it explains the relation between this definition, state-space partitioning, and model reduction.
+
+\section{From software testing to formal verification}
+
+Software is commonly evaluated with unit, integration, and system tests. Each test observes an execution of the system for a particular input and set of conditions and can reveal an error. However, success on a finite test suite alone does not show that the system behaves correctly for all inputs and all possible execution orders. This limitation is especially important in concurrent and reactive systems, because different event schedules can produce a very large number of possible behaviours \cite{BaierKatoen2008}.
+
+\glspl{FormalMethod} are collections of mathematics-based languages, models, and techniques used to describe, analyse, and construct software and hardware systems precisely. These methods reduce the ambiguity of natural language and enable systematic reasoning about system behaviour. In this thesis, the application of formal methods is viewed as three complementary activities \cite{ClarkeGrumbergPeled1999,BaierKatoen2008,Sirjani2004Thesis}:
+\begin{enumerate}
+\item \gls{FormalSpecification}: the requirements, structure, or expected behaviour of a system are expressed in a precise mathematical language;
+\item \gls{FormalVerification}: it is checked whether a model or implementation satisfies the specified formal specification;
+\item \gls{FormalRefinement} or \gls{FormalDevelopment}: an abstract specification is transformed through controlled steps into a more detailed design or implementation, while the required properties are preserved at each step.
+\end{enumerate}
+These three activities are not necessarily linear or independent. A verification result may lead to a specification being revised, and every refinement step may create new verification obligations.
+
+\gls{SoftwareVerification} is broader than executing tests and examines whether a software artefact satisfies its stated requirements. In \gls{FormalVerification}, the system itself and the expected property are described mathematically, and the correctness of their relation is checked by mathematical reasoning or an algorithmic method. A formal-verification problem therefore usually has three parts: a model of the system, a formal specification of desired or undesired behaviour, and a method for proving or refuting that the specification holds \cite{ClarkeGrumbergPeled1999,SirjaniEtAl2004Rebeca}.
+
+The result of verification is always relative to the model and specification that were analysed. Proving a model correct does not automatically eliminate an implementation error, an incorrect environmental assumption, or a requirement absent from the specification. Testing and formal verification are therefore not complete substitutes: testing measures the behaviour of the actual implementation in selected executions, whereas formal verification reasons about all behaviours of the model within its explicit assumptions \cite{BaierKatoen2008}.
+
+Two common classes of properties are safety and liveness. A safety property says that ``something bad never happens''; for example, two processes never enter a critical section simultaneously. A liveness property says that ``something desirable eventually happens''; for example, every accepted request eventually receives a response. These properties may be expressed precisely with temporal logics, but their details are not needed for this chapter's definitions \cite{BaierKatoen2008}.
+
+\section{Model checking}
+
+\gls{ModelChecking} is an automated formal-verification method for systems whose behaviour is modelled as states and transitions. If $M$ is a system model and $\varphi$ is the property of interest, the main question is written as
+\[
+M \models \varphi
+\]
+and asks whether every behaviour of model $M$ satisfies specification $\varphi$. A model-checking algorithm systematically explores the reachable state space. If the property does not hold, the tool usually produces a counterexample: an execution of the model showing how the property is violated \cite{ClarkeGrumbergPeled1999,BaierKatoen2008}.
+
+The advantage of model checking is automation and coverage of all model behaviours within the analysis scope. Its main obstacle is \gls{StateSpaceExplosion}: the number of model states may grow rapidly as components, variables, or possible execution orders increase. In this situation, even when each individual check is simple, storing and traversing all states can become expensive or impossible. Reducing a model while preserving the behaviours relevant to the property being checked is one way to address this problem \cite{ClarkeGrumbergPeled1999,Sirjani2004Thesis}.
+
+\section{Reactive and real-time systems}
+
+A \gls{ReactiveSystem} remains in continuous interaction with its environment: it receives input, changes its internal state, and produces an output or event in response. Communication protocols, controllers, and distributed systems are examples of this pattern. In a concurrent system, several components can progress independently, and their actions' relative order is part of the system's behaviour \cite{SirjaniEtAl2004Rebeca,Sirjani2004Thesis}.
+
+In a \gls{RealTimeSystem}, the correctness of a response depends not only on its logical value but also on when it is produced. For example, a controller's correct command may be useless if issued after the required deadline. To model such constraints, Alur and Dill associated events in a trace with their actual occurrence times and introduced the original form of timed automata \cite{AlurDill1990}.
+
+Analysing such systems requires elapsed time to be visible in the model. A purely sequential model may show that action $a$ occurred before $b$, but not the time between them or whether a deadline was respected. The semantic model defined in Section \ref{sec:tts} addresses this omission: elapsed time is itself a type of transition and is recorded alongside actions \cite{BerardEtAl2008}.
+
+\section{Actor models, Rebeca, and Afra}
+
+The \gls{ActorModel} divides a concurrent system into a collection of independent entities. Each actor owns its internal state and interacts with other actors by receiving and sending asynchronous messages. This separation makes the actor itself the unit of concurrency and is suitable for modelling distributed and reactive systems \cite{SirjaniEtAl2004Rebeca,Sirjani2004Thesis}.
+
+The name \gls{RebecaLanguage} is an abbreviation of \lr{Reactive Objects Language}. Rebeca is an actor-oriented language for modelling and verifying concurrent and distributed systems. It was designed to bring formal modelling closer to familiar software-engineering structures, and its syntax resembles Java. In Rebeca, a \lr{reactive class} is a template for reactive objects and each instance is called a \lr{rebec}. Every rebec has encapsulated state, an independent execution thread, and its own message queue. Receiving a message activates the corresponding \lr{message server}, and rebecs communicate through asynchronous, non-blocking message sends \cite{Sirjani2004Thesis,SirjaniEtAl2004Rebeca}.
+
+The formal definition of Rebeca's syntax and semantics and its compositional verification methods are presented in Marjan Sirjani's doctoral thesis. In that thesis, the encapsulation and asynchronous communication of rebecs provide a basis for model decomposition, abstraction, and state-space reduction. The paper by Sirjani and colleagues also explains this framework through three parts—a behavioural model, a specification language, and an analysis method—and reasons about the correctness of its proposed abstraction using a weak simulation relation \cite{Sirjani2004Thesis,SirjaniEtAl2004Rebeca}.
+
+\gls{TimedRebecaLanguage} extends Rebeca with mechanisms for expressing computation and network delays and timing deadlines, so that asynchronous timed distributed systems can be modelled. Its semantics are defined formally, and the resulting model can be used to analyse timed behaviour \cite{ReynissonEtAl2014TimedRebeca}.
+
+\gls{AfraTool} is an integrated modelling and verification environment for the Rebeca family. Afra combines model and property editing, model-checking execution, result visualisation, and counterexample inspection in one workflow, bringing together components such as the Rebeca compiler and the \lr{Rebeca Model Checker} \cite{AfraWebsite2026}. The source code of the principal components of this toolchain, including Afra, the compiler, and the model checker, is published in the official repositories of the Rebeca research group \cite{RebecaGitHub2026,AfraGitHub2026,RebecaCompilerGitHub2026,RMCGitHub2026}.
+
+In this project, Afra matters for more than its user interface: the semantic model generated for a timed Rebeca model provides the state space on which behavioural reduction is defined. Rebeca is therefore the modelling language, Afra and the model checker are the tools for constructing and analysing the semantic model, and weak timed bisimulation is the criterion for identifying states that may be merged \cite{AfraWebsite2026,ReynierSangnier2009}.
+
+\section{Labelled transition systems}
+
+For algorithmic analysis, a model's behaviour must be expressed as a definite mathematical structure. The simplest such structure is a \gls{LabeledTransitionSystem}: a set of states, an initial state, and a set of labelled transitions between states. This is the structure that a model checker builds and traverses \cite{BaierKatoen2008,Milner1989}.
+
+\begin{definition}[Labelled transition system]
+\label{def:lts}
+A labelled transition system is a tuple
+\[
+S=(Q,q_0,\Lambda,\rightarrow)
+\]
+where $Q$ is the state set, $q_0\in Q$ is the initial state, $\Lambda$ is a finite label set, and
+\[
+\rightarrow\;\subseteq\;Q\times\Lambda\times Q
+\]
+is the transition relation. Instead of $(q,\mu,q')\in\rightarrow$, we write $q\xrightarrow{\mu}q'$ and say that the system can move from state $q$ to state $q'$ by taking a transition labelled $\mu$ \cite{BaierKatoen2008,Milner1989}.
+\end{definition}
+
+In this thesis, labels are divided into the set $\Sigma$ of \emph{observable} actions seen by an external observer and a special label called an \gls{InternalAction}, denoted by $\tau$, representing a step invisible from outside. We use $\Sigma_\tau=\Sigma\cup\{\tau\}$ for brevity. Throughout this thesis, $\varepsilon$ is reserved exclusively for the empty word and never means an internal action; some sources, including Berard and colleagues, denote an internal action by $\varepsilon$ \cite{BerardEtAl2008,Milner1989}.
+
+An \emph{execution} from state $q_0$ is an alternating sequence of states and transitions:
+\[
+\rho=q_0\xrightarrow{\mu_1}q_1\xrightarrow{\mu_2}q_2\cdots
+\]
+Dropping the state names gives the label sequence $\mu_1\mu_2\cdots$; if only observable actions are retained, this sequence is called a \gls{Trace}. The distinction between an execution and a trace matters: different executions can produce the same trace while having different points at which future behaviour is chosen \cite{BaierKatoen2008,GlabbeekWeijland1996}.
+
+\section{Timed transition systems}
+\label{sec:tts}
+
+A labelled transition system records only the \emph{order} of actions. Modelling a real-time system requires elapsed time to be part of the structure. A \gls{TimedTransitionSystem} does exactly this: in addition to action transitions, it has transitions that represent only the passage of a duration. This structure, rather than a timed automaton, is the reference model throughout this thesis, because the input generated by the Rebeca and Afra toolchain is precisely a finite timed transition system.
+
+The following definition is taken from Berard and colleagues \cite{BerardEtAl2008}. The only differences are the notation for internal actions, written as $\tau$ according to this chapter's convention, and the time domain, which remains a parameter $\mathbb{T}$ so that both dense time $\mathbb{R}_{\geq0}$ and discrete time $\mathbb{N}$ are covered.
+
+\begin{definition}[Timed transition system]
+\label{def:tts}
+A timed transition system over time domain $\mathbb{T}$ and observable-action alphabet $\Sigma$ is a tuple
+\[
+S=(Q,q_0,\rightarrow)
+\]
+where $Q$ is the set of configurations, $q_0\in Q$ is the initial configuration, and $\rightarrow$ is the transition relation. Each transition is one of:
+\begin{itemize}
+\item a \emph{delay move} $q\xrightarrow{d}q'$ with $d\in\mathbb{T}$, representing the passage of exactly $d$ time units;
+\item a \emph{discrete move} $q\xrightarrow{a}q'$ with $a\in\Sigma_\tau$, representing an observable or internal action \cite{BerardEtAl2008}.
+\end{itemize}
+\end{definition}
+
+A discrete move is instantaneous and consumes no time; all elapsed time in an execution comes from delay moves. In addition, the relation $\rightarrow$ must satisfy the following four standard properties. These properties are used explicitly later in the thesis, particularly in Section \ref{sec:unit-splitting}, which explains why delay edges are split into unit steps.
+
+\begin{definition}[Standard properties of a timed transition relation]
+\label{def:tts-properties}
+For every timed transition system $S=(Q,q_0,\rightarrow)$, the following four properties hold \cite{BerardEtAl2008}:
+\begin{description}
+\item[Time determinacy:] If $q\xrightarrow{d}q'$ and $q\xrightarrow{d}q''$ for $d\in\mathbb{T}$, then $q'=q''$; the passage of a fixed duration from a configuration has a unique destination.
+\item[Zero delay:] For every $q\in Q$, $q\xrightarrow{0}q$; the passage of zero time changes nothing.
+\item[Additivity:] If $q\xrightarrow{d}q'$ and $q'\xrightarrow{d'}q''$ for $d,d'\in\mathbb{T}$, then $q\xrightarrow{d+d'}q''$; two successive waits are equivalent to one wait of their summed duration.
+\item[Continuity:] If $q\xrightarrow{d}q'$ and $d=d'+d''$ for $d',d''\in\mathbb{T}$, then there is a configuration $q''$ such that
+\[
+q\xrightarrow{d'}q''\xrightarrow{d''}q';
+\]
+a wait of duration $d$ can be observed at every intermediate instant and split into two shorter waits.
+\end{description}
+\end{definition}
+
+The last two properties complement each other: additivity allows successive waits to be combined, while continuity allows a long wait to be split into shorter pieces. Berard and colleagues note that these properties were first introduced formally in the setting of timed process algebra and also hold for the timed transition systems they study \cite{BerardEtAl2008}.
+
+These properties concern the timed transition system itself, not necessarily the finite stored graph that represents it. Afra's state-space output is a finite graph that records only some delay edges with particular durations; for example, an edge of duration 5 is recorded, while its intermediate instants do not appear as separate states in the file. Section \ref{sec:unit-splitting} shows that this gap between the stored representation and the timed transition system it describes is precisely the source of one of the main implementation decisions.
+
+With the properties above, an \emph{execution} of $S$ is a finite or infinite sequence of moves in which discrete actions and durations alternate:
+\[
+\rho=q_0\xrightarrow{d_0}q_0'\xrightarrow{a_0}q_1\xrightarrow{d_1}q_1'
+\xrightarrow{a_1}\cdots
+\]
+For a finite execution from $q$ to $q'$, we write $q\xrightarrow{w}q'$, where $w=d_0a_0d_1a_1\cdots$ is the sequence of execution labels.
+
+\begin{definition}[Untimed word and duration of an execution]
+\label{def:untimed-duration}
+For an execution $\rho$ with label sequence $w$:
+\begin{itemize}
+\item $\operatorname{Untimed}(\rho)$ is the word obtained by concatenating the action labels $a_0a_1\cdots$ while removing internal actions; it therefore contains only observable actions from $\Sigma$;
+\item $\operatorname{Duration}(\rho)=\sum_{i=0}^{|\rho|}d_i$ is the sum of all execution durations, where $|\rho|$ is the execution length \cite{BerardEtAl2008}.
+\end{itemize}
+\end{definition}
+
+\section{Behavioural equivalences on labelled transition systems}
+\label{sec:behavioural-equivalences}
+
+Before considering time, it is necessary to clarify what ``the same behaviour'' means without time, because this project's algorithm, as explained in Section \ref{sec:branching-algorithm}, is based on one of these equivalences. Trace equivalence compares only the sets of observable sequences and may overlook where choices among future behaviours occur. Simulation is a directed relation: every step of one system must be reproducible by the other. \gls{Bisimulation} imposes this condition in both directions and consequently also preserves the branching structure of behaviour \cite{BaierKatoen2008,Milner1989}.
+
+\begin{definition}[Strong bisimulation]
+\label{def:strong-bisimulation}
+Let $S_1$ and $S_2$ be labelled transition systems with a common label set $\Lambda$. A relation $R\subseteq Q_1\times Q_2$ is a strong bisimulation if, for every $(p,q)\in R$ and every $\mu\in\Lambda$:
+\begin{enumerate}
+\item if $p\xrightarrow{\mu}_1p'$, there is a state $q'$ such that $q\xrightarrow{\mu}_2q'$ and $(p',q')\in R$;
+\item if $q\xrightarrow{\mu}_2q'$, there is a state $p'$ such that $p\xrightarrow{\mu}_1p'$ and $(p',q')\in R$ \cite{Milner1989,BaierKatoen2008}.
+\end{enumerate}
+\end{definition}
+
+Under the strong definition, an internal action must be answered separately like every other action. During model reduction, this sensitivity preserves details that are irrelevant to an external observer. There are two well-known ways to abstract from internal actions. \gls{WeakBisimulation}, introduced by Milner, allows a visible action to be answered by a sequence of internal actions before and after it, and an internal action by an arbitrary sequence of internal actions \cite{Milner1989}. \gls{BranchingBisimulation}, introduced by van Glabbeek and Weijland, imposes a stricter condition: during the internal actions used in a response, the behavioural class must not change, thereby preserving the branching structure \cite{GlabbeekWeijland1996}.
+
+\begin{definition}[Branching bisimulation]
+\label{def:branching-bisimulation}
+Let $S_1$ and $S_2$ be labelled transition systems with labels $\Sigma_\tau$, and let $\Rightarrow$ be the reflexive-transitive closure of $\xrightarrow{\tau}$. A symmetric relation $R\subseteq Q_1\times Q_2$ is a branching bisimulation if, for every $(p,q)\in R$ and every transition $p\xrightarrow{\mu}p'$ with $\mu\in\Sigma_\tau$, one of the following holds:
+\begin{enumerate}
+\item $\mu=\tau$ and $(p',q)\in R$; the internal step of $p$ needs no response because it has not changed the behavioural class;
+\item there are states $q_1$ and $q'$ such that
+\[
+q\Rightarrow q_1\xrightarrow{\mu}q',
+\qquad (p,q_1)\in R,
+\qquad (p',q')\in R.
+\]
+\end{enumerate}
+The key condition is $(p,q_1)\in R$: every intermediate state on the internal path must remain related to $p$, so none of those internal steps may change the available behaviours \cite{GlabbeekWeijland1996}.
+\end{definition}
+
+The difference between these abstractions lies in precisely the condition $(p,q_1)\in R$. Under weak bisimulation, the internal response path may pass through states with different behaviour; branching bisimulation does not allow this. Branching bisimulation is therefore a finer equivalence and preserves more properties \cite{GlabbeekWeijland1996}.
+
+The importance of this equivalence for the present project is algorithmic. Groote and Vaandrager proposed a \gls{PartitionRefinement}-based algorithm for computing branching bisimulation that starts with a coarse partition and splits blocks until a stable partition is reached; its time complexity is $O(n(n+m))$, where $n$ is the number of states and $m$ the number of transitions \cite{GrooteVaandrager1990}. The basic idea of this family of algorithms goes back to Paige and Tarjan's work on the coarsest relational partition, and later versions improved the complexity to $O(m\log n)$ \cite{PaigeTarjan1987,GrooteEtAl2017}. The algorithm developed in Chapter \ref{chap:method} for timed reduction is based on this partition-refinement idea; Section \ref{sec:branching-algorithm} explains it in more detail before presenting the project's algorithm.
+
+\section{Timed bisimulation}
+
+In a timed transition system, a transition label may also be a duration. A behavioural equivalence must therefore preserve elapsed time as well as actions. The simplest form is the strong definition, which compares every transition separately with the same label.
+
+\begin{definition}[Strong timed bisimulation]
+\label{def:strong-timed-bisimulation}
+Let $S_1=(Q_1,q_{01},\rightarrow_1)$ and $S_2=(Q_2,q_{02},\rightarrow_2)$ be timed transition systems over time domain $\mathbb{T}$ and alphabet $\Sigma$. A relation $R\subseteq Q_1\times Q_2$ is a strong timed bisimulation if, for every $(p,q)\in R$ and every $\mu\in\Sigma_\tau\cup\mathbb{T}$:
+\begin{enumerate}
+\item if $p\xrightarrow{\mu}_1p'$, there is a state $q'$ such that $q\xrightarrow{\mu}_2q'$ and $(p',q')\in R$;
+\item if $q\xrightarrow{\mu}_2q'$, there is a state $p'$ such that $p\xrightarrow{\mu}_1p'$ and $(p',q')\in R$.
+\end{enumerate}
+If, in addition, $(q_{01},q_{02})\in R$, the two systems are strongly timed bisimilar \cite{Cerans1993,LiebEtAl2025}.
+\end{definition}
+
+The strong definition is useful for exact comparison of two models, but unsuitable for model reduction: every internal step and every split of a wait creates a distinction invisible to an external observer. The weak definition removes these distinctions. We first define the weak transition relation.
+
+\begin{definition}[Weak transition relation]
+\label{def:weak-transition}
+For a timed transition system $S=(Q,q_0,\rightarrow)$, Berard and colleagues define the relation
+\[
+\Rightarrow\;\subseteq\;Q\times(\Sigma\cup\mathbb{T})\times Q
+\]
+for $a\in\Sigma$ and $d\in\mathbb{T}$ as follows \cite{BerardEtAl2008}:
+\begin{itemize}
+\item $q\overset{d}{\Rightarrow}q'$ if and only if there is an execution $\rho=q\xrightarrow{w}q'$ such that
+\[
+\operatorname{Untimed}(\rho)=\varepsilon,
+\qquad
+\operatorname{Duration}(\rho)=d;
+\]
+\item $q\overset{a}{\Rightarrow}q'$ if and only if there is an execution $\rho=q\xrightarrow{w}q'$ such that
+\[
+\operatorname{Untimed}(\rho)=a,
+\qquad
+\operatorname{Duration}(\rho)=0.
+\]
+\end{itemize}
+\end{definition}
+
+In other words, a weak timed step is any execution with no observable action and total duration exactly $d$; it may contain any number of internal steps and delay moves. A weak action step is an execution containing exactly one observable action and no elapsed time, but it may include internal steps before and after that action.
+
+\begin{definition}[Weak timed bisimulation]
+\label{def:weak-timed-bisimulation}
+Let $S_1=(Q_1,q_{01},\rightarrow_1)$ and $S_2=(Q_2,q_{02},\rightarrow_2)$ be timed transition systems and let $\approx$ be a binary relation on $Q_1\times Q_2$. The relation $\approx$ is a weak timed bisimulation between $S_1$ and $S_2$ if $q_{01}\approx q_{02}$ and, for every $\mu\in\Sigma\cup\mathbb{T}$:
+\begin{enumerate}
+\item if $q_1\overset{\mu}{\Rightarrow}_1q_1'$ and $q_1\approx q_2$, there is a $q_2'$ such that $q_2\overset{\mu}{\Rightarrow}_2q_2'$ and $q_1'\approx q_2'$;
+\item conversely, if $q_2\overset{\mu}{\Rightarrow}_2q_2'$ and $q_1\approx q_2$, there is a $q_1'$ such that $q_1\overset{\mu}{\Rightarrow}_1q_1'$ and $q_1'\approx q_2'$.
+\end{enumerate}
+The systems $S_1$ and $S_2$ are weakly timed bisimilar, written $S_1\approx_WS_2$, when such a relation exists between them \cite{BerardEtAl2008,ReynierSangnier2009}.
+\end{definition}
+
+What must remain equal under the weak definition is the observable action, the total elapsed time, and the possibility of continuing behaviour from the destination states—not the number or locations of internal steps. This property allows states that differ only in internal details to be placed in one class without losing observable temporal distinctions \cite{BerardEtAl2008,ReynierSangnier2009}.
+
+\section{Discrete and dense time}
+
+The time domain $\mathbb{T}$ in Definition \ref{def:tts} may be dense, such as $\mathbb{R}_{\geq0}$, or discrete, such as $\mathbb{N}$. Choosing the domain is part of modelling. In dense time, even a small syntactic model may have infinitely many configurations; algorithmic analysis therefore requires symbolic representations such as region or \lr{zone} graphs and difference-bound matrix data structures \cite{AlurDill1994,HenzingerEtAl1994,BengtssonYi2004,LiebEtAl2025}.
+
+The semantic model produced by the Rebeca and Afra toolchain for a timed Rebeca model treats time as discrete and durations as non-negative integers \cite{ReynissonEtAl2014TimedRebeca}. Throughout this thesis we therefore take $\mathbb{T}=\mathbb{N}$, and all durations are non-negative integers. This choice provides an important simplification used in Chapter \ref{chap:method}: a smallest time unit exists, and every delay can be decomposed into finitely many unit steps. Symbolic representation of dense time is not implemented in this project and is presented as future work in Chapter \ref{chap:conclusion}.
+
+\section{Equivalence, partitions, and model reduction}
+
+Bisimulation is an equivalence relation, meaning that states can be divided into disjoint classes according to it. Such a division is called a \gls{Partition}. Each block contains states that are behaviourally indistinguishable according to the selected definition \cite{BaierKatoen2008,GlabbeekWeijland1996}.
+
+Replacing each block by one state and transferring transitions between blocks produces a quotient model. If the partition is stable with respect to weak timed bisimulation, merging states within one block preserves the observable actions, total time, and branching structure required by the definition. The aim of model reduction is to construct this smaller representation, not to remove states arbitrarily. Partition-refinement algorithms generally start from an initial partition and split every block whose members cannot answer each other's steps. The process continues until a stable partition is reached \cite{PaigeTarjan1987,GrooteVaandrager1990,BaierKatoen2008}.
+
+This conceptual chain clarifies the position of the problem: model checking is limited by growing state spaces; a timed transition system records elapsed time in addition to actions; and weak timed bisimulation supplies a criterion for hiding internal details while preserving observable temporal behaviour \cite{BaierKatoen2008,BerardEtAl2008,ReynierSangnier2009}. The following chapters specify the exact structure of this project's input model, explain how the definition is used in the algorithm, and describe the evidence used to evaluate the resulting reduction.
