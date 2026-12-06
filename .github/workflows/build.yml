@@ -46,6 +46,7 @@ jobs:
           working_directory: thesis
           root_file: main.tex
           latexmk_use_xelatex: true
+          os: debian
 
       - name: Verify output
         run: test -s thesis/main.pdf

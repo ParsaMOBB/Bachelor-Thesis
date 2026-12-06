@@ -103,6 +103,9 @@ colorlinks,linkcolor=blue,citecolor=blue,final]{hyperref}
 %%%%%%%%%%%%%%%%%%%%%%%%%%
 % فراخوانی بسته زی‌پرشین (باید آخرین بسته باشد)
 \usepackage[extrafootnotefeatures, localize=on, displaymathdigits=persian]{xepersian}
+% Newer LaTeX kernels insert this in tabular; older bidi/xepersian copies of
+% \@tabular may call it before the kernel defines it.
+\providecommand{\UseMathForPositioningText}{}
 
 
 
