@@ -1,0 +1,6 @@
+$pdflatex = 'xelatex -synctex=1 -interaction=nonstopmode %O %S';
+$pdf_mode = 1;
+$dvi_mode = 0;
+$bibtex_use = 2;
+$postscript_mode = 0;
+push @generated_exts, 'loa', 'lol', 'bbl', 'brf', 'mw';

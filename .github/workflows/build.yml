@@ -1,0 +1,85 @@
+name: Build thesis
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bilingual-sync:
+    name: Bilingual sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Compare Persian and English structure
+        env:
+          SYNC_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: python3 tools/check-bilingual-sync.py --ci
+
+  build-fa:
+    name: Build Persian PDF
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Compile Persian thesis
+        uses: xu-cheng/latex-action@v4
+        with:
+          working_directory: thesis
+          root_file: main.tex
+          latexmk_use_xelatex: true
+
+      - name: Verify output
+        run: test -s thesis/main.pdf
+
+      - name: Upload Persian PDF
+        uses: actions/upload-artifact@v7
+        with:
+          name: thesis-fa
+          path: thesis/main.pdf
+          if-no-files-found: error
+          retention-days: 14
+
+  build-en:
+    name: Build English PDF
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Compile English thesis
+        uses: xu-cheng/latex-action@v4
+        with:
+          working_directory: thesis-en
+          root_file: main.tex
+          latexmk_use_xelatex: true
+
+      - name: Verify output
+        run: test -s thesis-en/main.pdf
+
+      - name: Upload English PDF
+        uses: actions/upload-artifact@v7
+        with:
+          name: thesis-en
+          path: thesis-en/main.pdf
+          if-no-files-found: error
+          retention-days: 14
